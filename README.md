@@ -1,4 +1,4 @@
-# 🎓 Skripizee — AI-Powered Thesis Writing Platform
+#  Skripizee — AI-Powered Thesis Writing Platform (Open Source)
 
 <p align="center">
   <strong>Platform AI untuk membantu mahasiswa Indonesia menyusun skripsi dari awal hingga sidang</strong>
