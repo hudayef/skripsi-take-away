@@ -1,0 +1,294 @@
+/**
+ * =========================================
+ * Skripizee — Prisma Schema
+ * -----------------------------------------
+ * Database schema definition for PostgreSQL
+ * using Prisma ORM. Covers all domain models
+ * for the thesis writing platform.
+ * =========================================
+ */
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// User & Authentication
+// ==========================================
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  password      String?
+  name          String
+  avatar        String?
+  university    String?
+  faculty       String?
+  department    String?
+  studentId     String?
+  role          Role           @default(STUDENT)
+  plan          Plan           @default(FREE)
+  theses        Thesis[]
+  sessions      Session[]
+  notifications Notification[]
+  titleHistory  TitleSuggestion[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@map("users")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum Plan {
+  FREE
+  PRO
+  PREMIUM
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("sessions")
+}
+
+// ==========================================
+// Thesis & Chapters
+// ==========================================
+
+model Thesis {
+  id              String            @id @default(cuid())
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  department      String
+  researchMethod  String?
+  status          ThesisStatus      @default(DRAFT)
+  progress        Int               @default(0)
+  chapters        Chapter[]
+  proposals       Proposal[]
+  citations       Citation[]
+  questionnaires  Questionnaire[]
+  defenses        DefenseSession[]
+  revisions       Revision[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@map("theses")
+}
+
+enum ThesisStatus {
+  DRAFT
+  IN_PROGRESS
+  REVIEW
+  REVISION
+  COMPLETED
+}
+
+model Chapter {
+  id        String        @id @default(cuid())
+  thesisId  String
+  thesis    Thesis        @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  number    Int
+  title     String
+  content   String        @db.Text
+  status    ChapterStatus @default(DRAFT)
+  wordCount Int           @default(0)
+  sections  Section[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([thesisId, number])
+  @@map("chapters")
+}
+
+enum ChapterStatus {
+  DRAFT
+  GENERATED
+  REVIEWING
+  REVISED
+  COMPLETED
+}
+
+model Section {
+  id        String   @id @default(cuid())
+  chapterId String
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  title     String
+  content   String   @db.Text
+  order     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("sections")
+}
+
+model Proposal {
+  id               String   @id @default(cuid())
+  thesisId         String
+  thesis           Thesis   @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  background       String   @db.Text
+  problemStatement String   @db.Text
+  objectives       String   @db.Text
+  benefits         String   @db.Text
+  limitations      String   @db.Text
+  hypothesis       String?  @db.Text
+  version          Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("proposals")
+}
+
+// ==========================================
+// Citations & Literature
+// ==========================================
+
+model Citation {
+  id        String         @id @default(cuid())
+  thesisId  String?
+  thesis    Thesis?        @relation(fields: [thesisId], references: [id], onDelete: SetNull)
+  userId    String
+  title     String
+  authors   String
+  year      Int
+  journal   String?
+  doi       String?
+  url       String?
+  format    CitationFormat
+  formatted String         @db.Text
+  abstract  String?        @db.Text
+  createdAt DateTime       @default(now())
+
+  @@map("citations")
+}
+
+enum CitationFormat {
+  APA7
+  IEEE
+  HARVARD
+  CHICAGO
+}
+
+// ==========================================
+// Questionnaires
+// ==========================================
+
+model Questionnaire {
+  id        String            @id @default(cuid())
+  thesisId  String
+  thesis    Thesis            @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  type      QuestionnaireType
+  title     String
+  items     Json
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@map("questionnaires")
+}
+
+enum QuestionnaireType {
+  LIKERT
+  TAM
+  UTAUT
+  SERVQUAL
+}
+
+// ==========================================
+// Defense / Sidang
+// ==========================================
+
+model DefenseSession {
+  id        String            @id @default(cuid())
+  thesisId  String
+  thesis    Thesis            @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  questions DefenseQuestion[]
+  score     Float?
+  feedback  String?           @db.Text
+  createdAt DateTime          @default(now())
+
+  @@map("defense_sessions")
+}
+
+model DefenseQuestion {
+  id         String         @id @default(cuid())
+  sessionId  String
+  session    DefenseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  chapter    Int
+  difficulty Difficulty
+  question   String         @db.Text
+  answers    Json
+  userAnswer String?        @db.Text
+  aiScore    Float?
+  aiFeedback String?        @db.Text
+  createdAt  DateTime       @default(now())
+
+  @@map("defense_questions")
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+  VERY_HARD
+}
+
+// ==========================================
+// Revisions & Notifications
+// ==========================================
+
+model Revision {
+  id        String   @id @default(cuid())
+  thesisId  String
+  thesis    Thesis   @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  chapter   Int?
+  comment   String   @db.Text
+  changes   String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@map("revisions")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("notifications")
+}
+
+// ==========================================
+// Title Suggestions
+// ==========================================
+
+model TitleSuggestion {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department  String
+  interests   String
+  method      String?
+  keywords    String
+  suggestions Json
+  createdAt   DateTime @default(now())
+
+  @@map("title_suggestions")
+}
