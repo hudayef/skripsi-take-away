@@ -14,15 +14,23 @@ import morgan from "morgan";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import { rateLimit } from "express-rate-limit";
+import path from "path";
+import prisma from "./lib/prisma";
+import { validateConfig } from "./lib/config";
 
 // Load environment variables
 dotenv.config();
+
+// Fail fast when production secrets are missing or still dev defaults
+validateConfig();
 
 // Import routes
 import authRoutes from "./modules/auth/auth.routes";
 import userRoutes from "./modules/user/user.routes";
 import thesisRoutes from "./modules/thesis/thesis.routes";
 import aiRoutes from "./modules/ai/ai.routes";
+import paymentRoutes from "./modules/payment/payment.routes";
+import adminRoutes from "./modules/admin/admin.routes";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -67,6 +75,9 @@ if (process.env.NODE_ENV !== "test") {
   app.use(morgan("dev"));
 }
 
+// Serve uploaded proof-of-payment images
+app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
+
 // =========================================
 // Routes
 // =========================================
@@ -81,11 +92,23 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+// Health check with database connectivity probe
+app.get("/api/health/db", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ success: true, status: "ok", database: "connected" });
+  } catch {
+    res.status(503).json({ success: false, status: "error", database: "unreachable" });
+  }
+});
+
 // Module routes
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/thesis", thesisRoutes);
 app.use("/api/ai", aiRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/admin", adminRoutes);
 
 // =========================================
 // Error Handling
@@ -123,8 +146,10 @@ app.use(
 // Start Server
 // =========================================
 
-app.listen(PORT, () => {
-  console.log(`
+// Do not bind a port when running tests (supertest drives the app in-process)
+if (process.env.NODE_ENV !== "test") {
+  app.listen(PORT, () => {
+    console.log(`
   ╔══════════════════════════════════════╗
   ║       🎓 Skripizee API Server       ║
   ║──────────────────────────────────────║
@@ -133,6 +158,7 @@ app.listen(PORT, () => {
   ║  URL:  http://localhost:${PORT}          ║
   ╚══════════════════════════════════════╝
   `);
-});
+  });
+}
 
 export default app;

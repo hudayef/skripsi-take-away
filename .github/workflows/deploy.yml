@@ -1,0 +1,35 @@
+name: Deploy
+
+# Template deploy produksi via SSH + Docker Compose.
+# Sebelum dipakai, isi secret di GitHub: SSH_HOST, SSH_USER, SSH_KEY, DEPLOY_PATH,
+# dan buat file .env.production di server (lihat docker-compose.prod.yml).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "docker/**"
+      - "docker-compose.prod.yml"
+      - "package.json"
+      - "package-lock.json"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          script: |
+            set -e
+            cd ${{ secrets.DEPLOY_PATH }}
+            git pull
+            docker compose -f docker-compose.prod.yml build --pull
+            docker compose -f docker-compose.prod.yml up -d
+            docker image prune -f

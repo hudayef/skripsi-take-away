@@ -17,7 +17,7 @@
  * ===================================================
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import {
   BookOpen,
   Sparkles,
@@ -39,6 +39,7 @@ import { exportToDocx, ChapterContent, InsertedImage } from "@/lib/export-docx";
 import ImageInsertDialog, { ImageData } from "@/components/editor/image-insert-dialog";
 import { useAuthStore } from "@/store/auth.store";
 import { aiApi } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
 import { toast } from "sonner";
 
 const CHAPTER_SECTIONS: Record<number, string[]> = {
@@ -49,15 +50,15 @@ const CHAPTER_SECTIONS: Record<number, string[]> = {
   5: ["Kesimpulan", "Saran"],
 };
 
-const MOCK_CONTENT = `## 1.1 Latar Belakang
-
-Perkembangan teknologi informasi dan komunikasi telah membawa perubahan signifikan dalam berbagai aspek kehidupan, termasuk dalam bidang pendidikan dan perdagangan elektronik (e-commerce). Di era digital saat ini, e-commerce telah menjadi salah satu sektor yang berkembang paling pesat di Indonesia.
-
-Menurut data dari Bank Indonesia (2024), nilai transaksi e-commerce di Indonesia mencapai Rp 533 triliun pada tahun 2023, meningkat 18,7% dari tahun sebelumnya. Pertumbuhan ini didorong oleh peningkatan penetrasi internet, perubahan perilaku konsumen, dan kemudahan akses terhadap platform digital.
-
-Kualitas layanan (service quality) merupakan faktor kunci yang menentukan kepuasan pelanggan dan keberlanjutan bisnis e-commerce. Parasuraman et al. (1988) mengembangkan model SERVQUAL yang terdiri dari lima dimensi utama: tangibility, reliability, responsiveness, assurance, dan empathy. Model ini telah banyak digunakan dalam berbagai penelitian untuk mengukur persepsi kualitas layanan.
-
-Dalam konteks e-commerce, kualitas layanan memiliki karakteristik yang berbeda dibandingkan layanan konvensional. Beberapa peneliti telah memodifikasi dimensi SERVQUAL untuk menyesuaikan dengan karakteristik layanan digital. Zeithaml et al. (2002) mengembangkan E-S-QUAL yang lebih relevan untuk konteks online, namun model SERVQUAL tetap menjadi landasan utama dalam pengukuran kualitas layanan.`;
+const dataUrlToUint8Array = (dataUrl: string): Uint8Array => {
+  const base64 = dataUrl.split(",")[1] ?? "";
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+};
 
 // Type for storing section content & images across all chapters
 type SectionKey = `${number}-${number}`;
@@ -75,13 +76,144 @@ export default function SkripsiPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [showImageDialog, setShowImageDialog] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [thesisId, setThesisId] = useState<string | null>(null);
+  const [thesisTitle, setThesisTitle] = useState("");
+  const [chapterIdMap, setChapterIdMap] = useState<Record<number, string>>({});
+  const [dirty, setDirty] = useState(false);
+  const [isAutosaving, setIsAutosaving] = useState(false);
+  const dirtyChaptersRef = useRef<Set<number>>(new Set());
 
   // Store content and images per section
-  const [sectionDataMap, setSectionDataMap] = useState<Record<SectionKey, SectionData>>(() => {
-    const initial: Record<SectionKey, SectionData> = {};
-    initial["1-0"] = { content: MOCK_CONTENT, images: [] };
-    return initial;
-  });
+  const [sectionDataMap, setSectionDataMap] = useState<Record<SectionKey, SectionData>>({});
+  const [theses, setTheses] = useState<{ id: string; title: string }[]>([]);
+
+  const loadThesisById = useCallback(async (thesisIdToLoad: string) => {
+    setIsLoading(true);
+    try {
+      const detailRes = await apiClient.get(`/thesis/${thesisIdToLoad}`);
+      const detail = detailRes.data?.data;
+      if (!detail) {
+        throw new Error("Failed to load thesis");
+      }
+
+      setThesisId(detail.id);
+      setThesisTitle(detail.title);
+
+      const ids: Record<number, string> = {};
+      const map: Record<SectionKey, SectionData> = {};
+      for (const chapter of detail.chapters ?? []) {
+        ids[chapter.number] = chapter.id;
+        const titles = CHAPTER_SECTIONS[chapter.number] ?? [];
+        for (const section of chapter.sections ?? []) {
+          const idx = titles.indexOf(section.title);
+          if (idx >= 0) {
+            const storedImages = Array.isArray(section.images) ? section.images : [];
+            map[`${chapter.number}-${idx}`] = {
+              content: section.content ?? "",
+              images: storedImages.map((img: any) => ({
+                id: img.id,
+                dataUrl: img.dataUrl,
+                previewUrl: img.dataUrl,
+                width: img.width,
+                height: img.height,
+                caption: img.caption ?? "",
+              })),
+            };
+          }
+        }
+      }
+      setChapterIdMap(ids);
+      setSectionDataMap(map);
+      setActiveChapter(1);
+      setActiveSection(0);
+      setDirty(false);
+      dirtyChaptersRef.current.clear();
+    } catch (error: any) {
+      const message = error.response?.data?.error || error.message || "Server tidak tersedia";
+      toast.error("Gagal memuat skripsi", { description: message });
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Load the user's theses (auto-create a default one on first visit)
+  useEffect(() => {
+    const init = async () => {
+      try {
+        const listRes = await apiClient.get("/thesis");
+        let list = listRes.data?.data ?? [];
+
+        if (list.length === 0) {
+          const created = await apiClient.post("/thesis", {
+            title: "Analisis Kualitas Layanan E-Commerce",
+            department: "Sistem Informasi",
+          });
+          list = [created.data?.data];
+        }
+
+        if (!list[0]) {
+          throw new Error("Failed to load thesis");
+        }
+
+        setTheses(list.map((t: any) => ({ id: t.id, title: t.title })));
+        await loadThesisById(list[0].id);
+      } catch (error: any) {
+        const message = error.response?.data?.error || error.message || "Server tidak tersedia";
+        toast.error("Gagal memuat skripsi", { description: message });
+        setIsLoading(false);
+      }
+    };
+
+    init();
+  }, [loadThesisById]);
+
+  const handleSwitchThesis = async (newId: string) => {
+    if (newId === thesisId) return;
+
+    // Flush pending edits of the current thesis before switching
+    if (dirty && thesisId && dirtyChaptersRef.current.size > 0) {
+      setIsAutosaving(true);
+      try {
+        for (const num of Array.from(dirtyChaptersRef.current)) {
+          await saveChapter(num);
+        }
+        setDirty(false);
+        dirtyChaptersRef.current.clear();
+      } catch {
+        toast.error("Gagal menyimpan sebelum berpindah skripsi");
+        setIsAutosaving(false);
+        return;
+      } finally {
+        setIsAutosaving(false);
+      }
+    }
+
+    await loadThesisById(newId);
+  };
+
+  const handleCreateThesis = async () => {
+    const title = window.prompt("Judul skripsi baru:");
+    if (!title?.trim()) return;
+    try {
+      const created = await apiClient.post("/thesis", {
+        title: title.trim(),
+        department: "Sistem Informasi",
+      });
+      const t = created.data?.data;
+      if (!t) {
+        throw new Error("Failed to create thesis");
+      }
+      setTheses((prev) => [...prev, { id: t.id, title: t.title }]);
+      await loadThesisById(t.id);
+      toast.success("Skripsi baru dibuat");
+    } catch (error: any) {
+      toast.error("Gagal membuat skripsi", {
+        description: error.response?.data?.error || error.message || "Server tidak tersedia",
+      });
+    }
+  };
 
   const currentKey: SectionKey = `${activeChapter}-${activeSection}`;
   const currentData = sectionDataMap[currentKey] || { content: "", images: [] };
@@ -91,6 +223,8 @@ export default function SkripsiPage() {
       ...prev,
       [currentKey]: { ...currentData, ...updates },
     }));
+    dirtyChaptersRef.current.add(activeChapter);
+    setDirty(true);
   };
 
   const chapterStatuses = [
@@ -102,11 +236,16 @@ export default function SkripsiPage() {
   ];
 
   const handleGenerate = async () => {
+    if (!thesisTitle.trim()) {
+      toast.error("Judul skripsi belum tersedia");
+      return;
+    }
+
     setIsGenerating(true);
     try {
       const sectionName = CHAPTER_SECTIONS[activeChapter]?.[activeSection] || "";
       const response = await aiApi.generateChapter({
-        thesisTitle: "Analisis Kualitas Layanan E-Commerce",
+        thesisTitle,
         chapterNumber: activeChapter,
         section: sectionName,
         context: currentData.content ? `Konten sebelumnya: ${currentData.content.substring(0, 500)}` : undefined,
@@ -139,10 +278,88 @@ export default function SkripsiPage() {
     }
   };
 
-  const handleSave = () => {
-    toast.success("Konten berhasil disimpan", {
-      description: `Bab ${activeChapter} — ${CHAPTER_SECTIONS[activeChapter]?.[activeSection]}`,
+  const saveChapter = async (chapterNumber: number): Promise<boolean> => {
+    if (!thesisId || !chapterIdMap[chapterNumber]) return false;
+
+    const sectionTitles = CHAPTER_SECTIONS[chapterNumber] ?? [];
+    const sections = sectionTitles.map((title, idx) => {
+      const key: SectionKey = `${chapterNumber}-${idx}`;
+      const data = sectionDataMap[key] || { content: "", images: [] };
+      return {
+        title,
+        order: idx + 1,
+        content: data.content,
+        images: data.images.map((img) => ({
+          id: img.id,
+          dataUrl: img.dataUrl,
+          width: img.width,
+          height: img.height,
+          caption: img.caption,
+        })),
+      };
     });
+
+    const totalWords = sections.reduce(
+      (sum, sec) => sum + sec.content.split(/\s+/).filter(Boolean).length,
+      0
+    );
+    const filled = sections.filter((sec) => sec.content.trim().length > 0).length;
+    const status = filled === 0 ? "DRAFT" : filled === sections.length ? "COMPLETED" : "IN_PROGRESS";
+
+    await apiClient.put(`/thesis/${thesisId}/chapters/${chapterIdMap[chapterNumber]}`, {
+      title: CHAPTER_TITLES[chapterNumber] || "",
+      status,
+      wordCount: totalWords,
+      sections,
+    });
+    return true;
+  };
+
+  // Debounced autosave for every chapter that was edited
+  useEffect(() => {
+    if (!dirty || !thesisId || dirtyChaptersRef.current.size === 0) return;
+
+    const timer = setTimeout(async () => {
+      const chapters = Array.from(dirtyChaptersRef.current);
+      dirtyChaptersRef.current.clear();
+      setIsAutosaving(true);
+      try {
+        for (const num of chapters) {
+          await saveChapter(num);
+        }
+        setDirty(false);
+      } catch {
+        chapters.forEach((num) => dirtyChaptersRef.current.add(num));
+      } finally {
+        setIsAutosaving(false);
+      }
+    }, 2000);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, sectionDataMap, thesisId, chapterIdMap]);
+
+  const handleSave = async () => {
+    if (!thesisId || !chapterIdMap[activeChapter]) {
+      toast.error("Skripsi belum dimuat");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await saveChapter(activeChapter);
+      dirtyChaptersRef.current.delete(activeChapter);
+      setDirty(false);
+      toast.success("Konten berhasil disimpan", {
+        description: `Bab ${activeChapter} — ${CHAPTER_SECTIONS[activeChapter]?.[activeSection]}`,
+      });
+    } catch (error: any) {
+      toast.error("Gagal menyimpan konten", {
+        description: error.response?.data?.error || error.message || "Server tidak tersedia",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Image insertion
@@ -152,7 +369,7 @@ export default function SkripsiPage() {
     const updatedContent = currentData.content + placeholder;
     updateCurrentSection({ content: updatedContent, images: updatedImages });
     toast.success("Gambar berhasil disisipkan", {
-      description: image.caption || image.file.name,
+      description: image.caption || image.file?.name || "Gambar",
     });
   }, [currentData, currentKey]);
 
@@ -180,10 +397,12 @@ export default function SkripsiPage() {
           // Convert ImageData to InsertedImage (with binary data)
           const insertedImages: InsertedImage[] = [];
           for (const img of data.images) {
-            const arrayBuffer = await img.file.arrayBuffer();
+            const bytes = img.dataUrl
+              ? dataUrlToUint8Array(img.dataUrl)
+              : new Uint8Array(await img.file!.arrayBuffer());
             insertedImages.push({
               id: img.id,
-              data: new Uint8Array(arrayBuffer),
+              data: bytes,
               width: img.width,
               height: img.height,
               caption: img.caption,
@@ -205,7 +424,7 @@ export default function SkripsiPage() {
       }
 
       await exportToDocx(
-        "Analisis Kualitas Layanan E-Commerce",
+        thesisTitle || "Skripsi",
         user?.name || "Mahasiswa",
         user?.university || "Universitas",
         chapters
@@ -321,27 +540,50 @@ export default function SkripsiPage() {
               Generate dan edit Bab 1 sampai Bab 5 dengan bantuan AI
             </p>
           </div>
-          {/* Export button */}
-          <button
-            className="btn btn-primary"
-            onClick={handleExportDocx}
-            disabled={isExporting}
-            style={{ gap: "0.5rem" }}
-          >
-            {isExporting ? (
-              <>
-                <RefreshCw size={16} style={{ animation: "spin-slow 1s linear infinite" }} />
-                Mengexport...
-              </>
-            ) : (
-              <>
-                <FileDown size={16} />
-                Export .docx
-              </>
-            )}
-          </button>
+          {/* Thesis selector + actions */}
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+            <select
+              className="input"
+              value={thesisId ?? ""}
+              onChange={(e) => handleSwitchThesis(e.target.value)}
+              disabled={isLoading || theses.length === 0}
+              style={{ maxWidth: "280px", cursor: "pointer" }}
+            >
+              {theses.map((t) => (
+                <option key={t.id} value={t.id}>{t.title}</option>
+              ))}
+            </select>
+            <button className="btn btn-secondary" onClick={handleCreateThesis} disabled={isLoading}>
+              + Baru
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={handleExportDocx}
+              disabled={isExporting}
+              style={{ gap: "0.5rem" }}
+            >
+              {isExporting ? (
+                <>
+                  <RefreshCw size={16} style={{ animation: "spin-slow 1s linear infinite" }} />
+                  Mengexport...
+                </>
+              ) : (
+                <>
+                  <FileDown size={16} />
+                  Export .docx
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
+
+      {isLoading && (
+        <div className="card" style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted)" }}>
+          <RefreshCw size={20} style={{ animation: "spin-slow 1s linear infinite", marginBottom: "0.5rem" }} />
+          <p>Memuat skripsi Anda...</p>
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "240px 1fr", gap: "1.5rem" }}>
         {/* Chapter sidebar */}
@@ -415,6 +657,13 @@ export default function SkripsiPage() {
               </h3>
               <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "0.125rem" }}>
                 {currentData.content.split(/\s+/).filter(Boolean).length} kata • {currentData.images.length} gambar
+                {dirty || isSaving || isAutosaving ? (
+                  <span style={{ color: isSaving || isAutosaving ? "var(--primary)" : "var(--warning)", marginLeft: "0.5rem" }}>
+                    {isSaving || isAutosaving ? "Menyimpan..." : "Belum tersimpan"}
+                  </span>
+                ) : (
+                  <span style={{ color: "var(--success)", marginLeft: "0.5rem" }}>Tersimpan</span>
+                )}
               </p>
             </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -429,7 +678,10 @@ export default function SkripsiPage() {
                 {isGenerating ? "Generating..." : "AI Generate"}
               </button>
               <button className="btn btn-ghost btn-sm" onClick={handleCopy}><Copy size={14} /> Salin</button>
-              <button className="btn btn-primary btn-sm" onClick={handleSave}><Save size={14} /> Simpan</button>
+              <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={isSaving}>
+                {isSaving ? <RefreshCw size={14} style={{ animation: "spin-slow 1s linear infinite" }} /> : <Save size={14} />}
+                {isSaving ? "Menyimpan..." : "Simpan"}
+              </button>
             </div>
           </div>
 
@@ -456,7 +708,7 @@ export default function SkripsiPage() {
                     alt={img.caption}
                     style={{ width: "24px", height: "24px", objectFit: "cover", borderRadius: "4px" }}
                   />
-                  <span>{img.caption || img.file.name}</span>
+                  <span>{img.caption || img.file?.name || "Gambar"}</span>
                   <button
                     onClick={() => handleImageRemove(img.id)}
                     style={{ background: "none", border: "none", cursor: "pointer", color: "var(--error)", padding: 0, display: "flex" }}

@@ -15,11 +15,13 @@
     "dev:web": "npm run dev --workspace=apps/web",
     "dev:server": "npm run dev --workspace=apps/server",
     "build:web": "npm run build --workspace=apps/web",
-    "build:server": "npm run build --workspace=apps/server"
+    "build:server": "npm run build --workspace=apps/server",
+    "test": "turbo run test"
   },
   "devDependencies": {
     "turbo": "^2.5.0"
   },
+  "packageManager": "npm@11.11.0",
   "engines": {
     "node": ">=18.0.0"
   },

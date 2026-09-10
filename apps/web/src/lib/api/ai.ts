@@ -377,4 +377,16 @@ export const aiApi = {
     );
     return response.data;
   },
+
+  /**
+   * Compute real statistics from raw numeric data
+   * POST /api/ai/data/compute
+   */
+  computeData: async (data: AnalyzeDataRequest): Promise<ApiResponse<DataAnalysisResponse>> => {
+    const response = await apiClient.post<ApiResponse<DataAnalysisResponse>>(
+      "/ai/data/compute",
+      data
+    );
+    return response.data;
+  },
 };

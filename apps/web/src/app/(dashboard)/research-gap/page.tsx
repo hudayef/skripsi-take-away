@@ -9,16 +9,40 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Search, Sparkles, RefreshCw, AlertTriangle, CheckCircle2, XCircle, Lightbulb, Target } from "lucide-react";
 import { aiApi, ResearchGapResponse } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
+import { useActiveThesis } from "@/lib/use-active-thesis";
 import { toast } from "sonner";
 
 export default function ResearchGapPage() {
+  const { thesis } = useActiveThesis();
   const [topic, setTopic] = useState("");
   const [previousResearch, setPreviousResearch] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<ResearchGapResponse | null>(null);
+
+  // Restore the most recent saved analysis on revisit
+  useEffect(() => {
+    if (!thesis) return;
+    const loadSaved = async () => {
+      try {
+        const res = await apiClient.get(`/thesis/${thesis.id}/research-gaps`);
+        const latest = res.data?.data?.[0];
+        if (latest?.result) {
+          setResult(latest.result);
+          setTopic(latest.topic);
+          setPreviousResearch(latest.previousResearch || "");
+          toast.info("Menampilkan analisis research gap tersimpan terakhir");
+        }
+      } catch (e) {
+        console.warn("Gagal memuat analisis research gap", e);
+      }
+    };
+
+    loadSaved();
+  }, [thesis]);
 
   const handleGenerate = async () => {
     if (!topic.trim()) {
@@ -34,7 +58,23 @@ export default function ResearchGapPage() {
       });
       if (res.success && res.data) {
         setResult(res.data);
-        toast.success("Research gap berhasil dideteksi!");
+        if (thesis) {
+          try {
+            await apiClient.post(`/thesis/${thesis.id}/research-gaps`, {
+              topic: topic.trim(),
+              previousResearch: previousResearch.trim() || undefined,
+              result: res.data,
+            });
+            toast.success("Research gap berhasil dideteksi & tersimpan!");
+          } catch (saveError: any) {
+            toast.success("Research gap berhasil dideteksi!");
+            toast.error("Gagal menyimpan analisis", {
+              description: saveError.response?.data?.error || saveError.message || "Server tidak tersedia",
+            });
+          }
+        } else {
+          toast.success("Research gap berhasil dideteksi!");
+        }
       } else {
         toast.error("Gagal mendeteksi", { description: res.error });
       }

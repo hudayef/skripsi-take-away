@@ -9,24 +9,62 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Quote, Plus, Search, Copy, Check, Trash2, RefreshCw, BookOpen } from "lucide-react";
 import { CITATION_FORMATS } from "@/lib/constants";
 import { aiApi, CitationResponse } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
+import { useActiveThesis } from "@/lib/use-active-thesis";
 import { toast } from "sonner";
 
 interface SavedCitation extends CitationResponse {
-  id: number;
+  id: string;
+  dbId?: string;
   format: string;
 }
 
 export default function CitationPage() {
+  const { thesis } = useActiveThesis();
   const [format, setFormat] = useState("APA7");
   const [input, setInput] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [citations, setCitations] = useState<SavedCitation[]>([]);
-  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [allCopied, setAllCopied] = useState(false);
+
+  // Load saved bibliography for the active thesis on revisit
+  useEffect(() => {
+    if (!thesis) return;
+    const loadSaved = async () => {
+      try {
+        const res = await apiClient.get(`/thesis/${thesis.id}/citations`);
+        const rows = res.data?.data ?? [];
+        if (rows.length > 0) {
+          setCitations(
+            rows.map((row: any) => ({
+              id: row.id,
+              dbId: row.id,
+              format: row.format,
+              formatted: row.formatted,
+              title: row.title,
+              authors: row.authors,
+              year: String(row.year),
+              journal: row.journal,
+              doi: row.doi,
+              url: row.url,
+            }))
+          );
+          toast.info("Daftar pustaka tersimpan dimuat", {
+            description: `${rows.length} referensi`,
+          });
+        }
+      } catch (e) {
+        console.warn("Gagal memuat daftar pustaka", e);
+      }
+    };
+
+    loadSaved();
+  }, [thesis]);
 
   const handleGenerate = async () => {
     if (!input.trim()) {
@@ -42,12 +80,38 @@ export default function CitationPage() {
       if (res.success && res.data) {
         const newCitation: SavedCitation = {
           ...res.data,
-          id: Date.now(),
+          id: crypto.randomUUID(),
           format,
         };
         setCitations((prev) => [...prev, newCitation]);
         setInput("");
-        toast.success("Sitasi berhasil di-generate!");
+
+        if (thesis) {
+          try {
+            const saved = await apiClient.post(`/thesis/${thesis.id}/citations`, {
+              title: res.data.title,
+              authors: res.data.authors,
+              year: Number(res.data.year) || new Date().getFullYear(),
+              journal: res.data.journal || undefined,
+              doi: res.data.doi || undefined,
+              url: res.data.url || undefined,
+              format,
+              formatted: res.data.formatted,
+            });
+            const row = saved.data?.data;
+            setCitations((prev) =>
+              prev.map((c) => (c.id === newCitation.id ? { ...c, dbId: row.id, id: row.id } : c))
+            );
+            toast.success("Sitasi berhasil di-generate & tersimpan!");
+          } catch (saveError: any) {
+            toast.success("Sitasi berhasil di-generate!");
+            toast.error("Gagal menyimpan sitasi", {
+              description: saveError.response?.data?.error || saveError.message || "Server tidak tersedia",
+            });
+          }
+        } else {
+          toast.success("Sitasi berhasil di-generate!");
+        }
       } else {
         toast.error("Gagal generate sitasi", { description: res.error });
       }
@@ -58,7 +122,7 @@ export default function CitationPage() {
     }
   };
 
-  const handleCopy = async (text: string, id: number) => {
+  const handleCopy = async (text: string, id: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
@@ -81,8 +145,16 @@ export default function CitationPage() {
     }
   };
 
-  const handleRemove = (id: number) => {
+  const handleRemove = async (id: string) => {
+    const target = citations.find((c) => c.id === id);
     setCitations((prev) => prev.filter((c) => c.id !== id));
+    if (target?.dbId && thesis) {
+      try {
+        await apiClient.delete(`/thesis/${thesis.id}/citations/${target.dbId}`);
+      } catch {
+        // best-effort; the item is already removed locally
+      }
+    }
     toast.info("Sitasi dihapus");
   };
 

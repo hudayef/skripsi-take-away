@@ -22,7 +22,6 @@ import {
   AlignmentType,
   ImageRun,
   PageBreak,
-  BorderStyle,
   convertInchesToTwip,
 } from "docx";
 import { saveAs } from "file-saver";
@@ -52,7 +51,6 @@ export interface InsertedImage {
 function parseContentToParagraphs(text: string, images?: InsertedImage[]): Paragraph[] {
   const paragraphs: Paragraph[] = [];
   const lines = text.split("\n");
-  let imageIndex = 0;
 
   for (const line of lines) {
     const trimmed = line.trim();

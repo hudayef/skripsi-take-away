@@ -36,7 +36,7 @@ async function main() {
       department: "Sistem Informasi",
       studentId: "2021234001",
       role: "STUDENT",
-      plan: "FREE",
+      plan: "PRO",
     },
   });
   console.log(`✅ User: ${demoUser.email} (password: demo1234)`);
@@ -53,7 +53,7 @@ async function main() {
       department: "Teknik Informatika",
       studentId: "13521045",
       role: "STUDENT",
-      plan: "PRO",
+      plan: "PREMIUM",
     },
   });
   console.log(`✅ User: ${proUser.email} (password: demo1234)`);
@@ -142,7 +142,7 @@ Hasil penelitian ini diharapkan dapat menjadi masukan bagi pelaku bisnis e-comme
       id: "seed-chapter-002",
       number: 2,
       title: "Tinjauan Pustaka",
-      status: "IN_PROGRESS" as const,
+      status: "GENERATED" as const,
       wordCount: 1350,
       content: `## 2.1 Landasan Teori
 
@@ -374,7 +374,7 @@ Kotler dan Keller (2016) mendefinisikan kepuasan pelanggan sebagai perasaan sena
     { id: "seed-chapter-p01", number: 1, title: "Pendahuluan", status: "COMPLETED" as const, wordCount: 2400, content: "Bab 1 lengkap tentang prediksi churn rate..." },
     { id: "seed-chapter-p02", number: 2, title: "Tinjauan Pustaka", status: "COMPLETED" as const, wordCount: 3100, content: "Bab 2 lengkap tentang machine learning dan churn prediction..." },
     { id: "seed-chapter-p03", number: 3, title: "Metodologi Penelitian", status: "COMPLETED" as const, wordCount: 1800, content: "Bab 3 lengkap tentang metode Random Forest, SVM, dan XGBoost..." },
-    { id: "seed-chapter-p04", number: 4, title: "Hasil dan Pembahasan", status: "IN_PROGRESS" as const, wordCount: 950, content: "Bab 4 sedang ditulis..." },
+    { id: "seed-chapter-p04", number: 4, title: "Hasil dan Pembahasan", status: "GENERATED" as const, wordCount: 950, content: "Bab 4 sedang ditulis..." },
     { id: "seed-chapter-p05", number: 5, title: "Kesimpulan dan Saran", status: "DRAFT" as const, wordCount: 0, content: "" },
   ];
 

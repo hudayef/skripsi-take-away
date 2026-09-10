@@ -8,13 +8,15 @@
  * =========================================
  */
 
-import OpenAI from "openai";
+import { OpenAiProvider, estimateCost, type AiUsage } from "../../lib/ai-provider";
+import prisma from "../../lib/prisma";
+import { computeStatistics as computeStatisticsEngine } from "../../lib/statistics";
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
 
-const openai = OPENAI_API_KEY
-  ? new OpenAI({ apiKey: OPENAI_API_KEY })
+const provider = OPENAI_API_KEY
+  ? new OpenAiProvider({ apiKey: OPENAI_API_KEY, model: OPENAI_MODEL })
   : null;
 
 // ============================================
@@ -96,10 +98,61 @@ interface DataAnalysisInput {
 
 export class AiService {
   /**
+   * Run a completion through the configured provider and persist token usage.
+   * Throws when no provider is configured so callers can fall back to mocks.
+   */
+  private async complete(
+    params: {
+      userId?: string;
+      feature: string;
+      system?: string;
+      prompt: string;
+      temperature?: number;
+      maxTokens?: number;
+      json?: boolean;
+    }
+  ): Promise<string> {
+    if (!provider) {
+      throw new Error("AI_PROVIDER_NOT_CONFIGURED");
+    }
+
+    const { content, usage } = await provider.complete({
+      system: params.system,
+      prompt: params.prompt,
+      temperature: params.temperature,
+      maxTokens: params.maxTokens,
+      json: params.json,
+    });
+
+    if (usage && params.userId) {
+      await this.recordUsage(params.userId, params.feature, usage);
+    }
+    return content;
+  }
+
+  private async recordUsage(userId: string, feature: string, usage: AiUsage) {
+    try {
+      await prisma.aiUsage.create({
+        data: {
+          userId,
+          feature,
+          model: OPENAI_MODEL,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          totalTokens: usage.totalTokens,
+          cost: estimateCost(OPENAI_MODEL, usage.promptTokens, usage.completionTokens),
+        },
+      });
+    } catch (error) {
+      console.error("Failed to record AI usage:", error);
+    }
+  }
+
+  /**
    * Generate 50 thesis title suggestions
    */
-  async generateTitles(input: TitleInput) {
-    if (!openai) {
+  async generateTitles(input: TitleInput, userId?: string) {
+    if (!provider) {
       return this.getMockTitles(input);
     }
 
@@ -120,21 +173,22 @@ Format output sebagai JSON array:
   "references": ["Referensi 1", "Referensi 2"]
 }]`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "titles",
+      prompt,
       temperature: 0.8,
-      response_format: { type: "json_object" },
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || "[]");
+    return JSON.parse(content || "[]");
   }
 
   /**
    * Generate full thesis proposal
    */
-  async generateProposal(input: ProposalInput) {
-    if (!openai) {
+  async generateProposal(input: ProposalInput, userId?: string) {
+    if (!provider) {
       return this.getMockProposal(input);
     }
 
@@ -153,22 +207,23 @@ Buatkan dalam format JSON:
 
 Gunakan bahasa Indonesia akademik yang formal dan sitasi referensi.`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "proposal",
+      prompt,
       temperature: 0.7,
-      max_tokens: 4000,
-      response_format: { type: "json_object" },
+      maxTokens: 4000,
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || "{}");
+    return JSON.parse(content || "{}");
   }
 
   /**
    * Generate a thesis chapter
    */
-  async generateChapter(input: ChapterInput) {
-    if (!openai) {
+  async generateChapter(input: ChapterInput, userId?: string) {
+    if (!provider) {
       return {
         content: `[AI Generated Content for Bab ${input.chapterNumber}]\n\nKonten akan di-generate oleh AI ketika OpenAI API key dikonfigurasi.\n\nJudul: ${input.thesisTitle}`,
       };
@@ -186,23 +241,22 @@ ${input.context ? `Konteks: ${input.context}` : ""}
 
 Gunakan bahasa Indonesia akademik yang formal. Minimal 500 kata.`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "chapter",
+      prompt,
       temperature: 0.7,
-      max_tokens: 3000,
+      maxTokens: 3000,
     });
 
-    return {
-      content: response.choices[0].message.content || "",
-    };
+    return { content };
   }
 
   /**
    * Chat with AI Dosen Pembimbing
    */
-  async chatWithDosen(input: ChatInput) {
-    if (!openai) {
+  async chatWithDosen(input: ChatInput, userId?: string) {
+    if (!provider) {
       return "Terima kasih atas pertanyaan Anda. AI Dosen akan memberikan respons yang lebih detail ketika OpenAI API key dikonfigurasi. Untuk saat ini, silakan gunakan platform dengan fitur mock data.";
     }
 
@@ -219,24 +273,23 @@ Gaya komunikasi:
 - Gunakan contoh jika memungkinkan
 - Berikan pujian untuk hal yang sudah baik`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: input.message },
-      ],
+    const content = await this.complete({
+      userId,
+      feature: "chat",
+      system: systemPrompt,
+      prompt: input.message,
       temperature: 0.7,
-      max_tokens: 1500,
+      maxTokens: 1500,
     });
 
-    return response.choices[0].message.content || "";
+    return content;
   }
 
   /**
    * Generate defense questions with multi-level answers
    */
-  async generateDefenseQuestions(input: DefenseQuestionsInput) {
-    if (!openai) {
+  async generateDefenseQuestions(input: DefenseQuestionsInput, userId?: string) {
+    if (!provider) {
       return this.getMockDefenseQuestions(input);
     }
 
@@ -260,22 +313,23 @@ Format output sebagai JSON:
   }]
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "defense_questions",
+      prompt,
       temperature: 0.7,
-      max_tokens: 4000,
-      response_format: { type: "json_object" },
+      maxTokens: 4000,
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || '{"questions":[]}');
+    return JSON.parse(content || '{"questions":[]}');
   }
 
   /**
    * Score a defense simulation answer
    */
-  async scoreDefenseAnswer(input: DefenseScoreInput) {
-    if (!openai) {
+  async scoreDefenseAnswer(input: DefenseScoreInput, userId?: string) {
+    if (!provider) {
       return this.getMockScore();
     }
 
@@ -297,21 +351,22 @@ Berikan skor 0-100 untuk setiap kategori dan feedback singkat dalam format JSON:
   "grade": "A|B+|B|C+|C|D"
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "defense_score",
+      prompt,
       temperature: 0.5,
-      response_format: { type: "json_object" },
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || "{}");
+    return JSON.parse(content || "{}");
   }
 
   /**
    * Generate research questionnaire
    */
-  async generateQuestionnaire(input: QuestionnaireInput) {
-    if (!openai) {
+  async generateQuestionnaire(input: QuestionnaireInput, userId?: string) {
+    if (!provider) {
       return this.getMockQuestionnaire(input);
     }
 
@@ -336,22 +391,23 @@ Format output sebagai JSON:
   }]
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "questionnaire",
+      prompt,
       temperature: 0.6,
-      max_tokens: 4000,
-      response_format: { type: "json_object" },
+      maxTokens: 4000,
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || '{"questionnaire":[]}');
+    return JSON.parse(content || '{"questionnaire":[]}');
   }
 
   /**
    * Generate presentation slides
    */
-  async generatePresentation(input: PresentationInput) {
-    if (!openai) {
+  async generatePresentation(input: PresentationInput, userId?: string) {
+    if (!provider) {
       return this.getMockPresentation(input);
     }
 
@@ -370,22 +426,23 @@ Format output sebagai JSON:
   }]
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "presentation",
+      prompt,
       temperature: 0.6,
-      max_tokens: 4000,
-      response_format: { type: "json_object" },
+      maxTokens: 4000,
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || '{"slides":[]}');
+    return JSON.parse(content || '{"slides":[]}');
   }
 
   /**
    * Generate formatted citation
    */
-  async generateCitation(input: CitationInput) {
-    if (!openai) {
+  async generateCitation(input: CitationInput, userId?: string) {
+    if (!provider) {
       return this.getMockCitation(input);
     }
 
@@ -403,21 +460,22 @@ Berikan output JSON:
   "url": "URL jika ada"
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "citation",
+      prompt,
       temperature: 0.3,
-      response_format: { type: "json_object" },
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || "{}");
+    return JSON.parse(content || "{}");
   }
 
   /**
    * Analyze literature for a topic
    */
-  async analyzeLiterature(input: LiteratureInput) {
-    if (!openai) {
+  async analyzeLiterature(input: LiteratureInput, userId?: string) {
+    if (!provider) {
       return this.getMockLiterature(input);
     }
 
@@ -434,22 +492,23 @@ Berikan output JSON:
   "suggestedReferences": ["Referensi lengkap APA7"]
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "literature",
+      prompt,
       temperature: 0.6,
-      max_tokens: 3000,
-      response_format: { type: "json_object" },
+      maxTokens: 3000,
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || "{}");
+    return JSON.parse(content || "{}");
   }
 
   /**
    * Detect research gaps
    */
-  async detectResearchGap(input: ResearchGapInput) {
-    if (!openai) {
+  async detectResearchGap(input: ResearchGapInput, userId?: string) {
+    if (!provider) {
       return this.getMockResearchGap(input);
     }
 
@@ -466,22 +525,23 @@ Berikan output JSON:
   "existingWeaknesses": ["Kelemahan 1"]
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "research_gap",
+      prompt,
       temperature: 0.6,
-      max_tokens: 3000,
-      response_format: { type: "json_object" },
+      maxTokens: 3000,
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || "{}");
+    return JSON.parse(content || "{}");
   }
 
   /**
    * Analyze statistical data
    */
-  async analyzeData(input: DataAnalysisInput) {
-    if (!openai) {
+  async analyzeData(input: DataAnalysisInput, userId?: string) {
+    if (!provider) {
       return this.getMockDataAnalysis(input);
     }
 
@@ -498,15 +558,23 @@ Berikan output JSON:
   "recommendations": ["Rekomendasi 1"]
 }`;
 
-    const response = await openai.chat.completions.create({
-      model: OPENAI_MODEL,
-      messages: [{ role: "user", content: prompt }],
+    const content = await this.complete({
+      userId,
+      feature: "data_analysis",
+      prompt,
       temperature: 0.5,
-      max_tokens: 3000,
-      response_format: { type: "json_object" },
+      maxTokens: 3000,
+      json: true,
     });
 
-    return JSON.parse(response.choices[0].message.content || "{}");
+    return JSON.parse(content || "{}");
+  }
+
+  /**
+   * Compute real statistics from raw numeric data (no AI involved)
+   */
+  async computeStatistics(input: DataAnalysisInput) {
+    return computeStatisticsEngine(input.method, input.data);
   }
 
   // ============================================

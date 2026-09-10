@@ -110,52 +110,31 @@ const FEATURES = [
 
 const PRICING = [
   {
-    name: "Starter",
-    price: "Gratis",
-    period: "",
-    description: "Untuk mencoba fitur dasar",
-    features: [
-      "Generator 5 judul skripsi",
-      "1 proposal generator",
-      "AI Dosen — 10 chat/hari",
-      "Citation generator dasar",
-    ],
-    cta: "Mulai Gratis",
-    highlighted: false,
-  },
-  {
     name: "Pro",
-    price: "Rp 99K",
+    price: "Rp 99.000",
     period: "/bulan",
     description: "Untuk mahasiswa aktif mengerjakan skripsi",
     features: [
-      "Generator 50 judul skripsi",
-      "Unlimited proposal generator",
-      "Generate Bab 1-5 lengkap",
-      "AI Dosen — Unlimited chat",
-      "Literature Review AI",
-      "Research Gap Detector",
-      "Citation generator semua format",
-      "Kuesioner Builder",
-      "Analisis Data dasar",
+      "30 generate AI/hari",
+      "Generate judul, proposal, Bab 1-5",
+      "AI Dosen — chat & koreksi",
+      "Sitasi, kuesioner, analisis data",
+      "Export DOCX + PPTX",
     ],
     cta: "Pilih Pro",
     highlighted: true,
   },
   {
     name: "Premium",
-    price: "Rp 199K",
+    price: "Rp 149.000",
     period: "/bulan",
     description: "Untuk persiapan sidang lengkap",
     features: [
+      "100 generate AI/hari",
       "Semua fitur Pro",
-      "Simulasi Sidang AI — 100 pertanyaan",
-      "PPT Generator",
-      "Analisis Data lengkap (SEM, PLS)",
-      "Plagiarisme Checker",
-      "Export Word & Excel",
-      "Priority support",
-      "Revisi unlimited",
+      "Simulasi Sidang AI",
+      "Analisis Data lengkap",
+      "Dukungan prioritas",
     ],
     cta: "Pilih Premium",
     highlighted: false,
@@ -232,7 +211,7 @@ export default function LandingPage() {
             Masuk
           </Link>
           <Link href="/register" className="btn btn-primary">
-            Daftar Gratis
+            Daftar Sekarang
             <ArrowRight size={16} />
           </Link>
         </div>
@@ -339,7 +318,7 @@ export default function LandingPage() {
             }}
           >
             <Link href="/register" className="btn btn-primary btn-lg">
-              Mulai Gratis Sekarang
+              Mulai Sekarang
               <ArrowRight size={18} />
             </Link>
             <Link href="#features" className="btn btn-secondary btn-lg">
@@ -783,7 +762,7 @@ export default function LandingPage() {
               fontWeight: 600,
             }}
           >
-            Daftar Gratis Sekarang
+            Daftar Sekarang
             <ArrowRight size={18} />
           </Link>
         </div>

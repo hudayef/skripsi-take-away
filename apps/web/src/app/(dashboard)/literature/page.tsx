@@ -9,16 +9,40 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Library, Sparkles, RefreshCw, BookOpen, TrendingUp, Users, FileText } from "lucide-react";
 import { aiApi, LiteratureResponse } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
+import { useActiveThesis } from "@/lib/use-active-thesis";
 import { toast } from "sonner";
 
 export default function LiteraturePage() {
+  const { thesis } = useActiveThesis();
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<LiteratureResponse | null>(null);
+
+  // Restore the most recent saved analysis on revisit
+  useEffect(() => {
+    if (!thesis) return;
+    const loadSaved = async () => {
+      try {
+        const res = await apiClient.get(`/thesis/${thesis.id}/literature`);
+        const latest = res.data?.data?.[0];
+        if (latest?.result) {
+          setResult(latest.result);
+          setTopic(latest.topic);
+          setDescription(latest.description || "");
+          toast.info("Menampilkan analisis literature tersimpan terakhir");
+        }
+      } catch (e) {
+        console.warn("Gagal memuat analisis literature", e);
+      }
+    };
+
+    loadSaved();
+  }, [thesis]);
 
   const handleGenerate = async () => {
     if (!topic.trim()) {
@@ -34,7 +58,23 @@ export default function LiteraturePage() {
       });
       if (res.success && res.data) {
         setResult(res.data);
-        toast.success("Analisis literature berhasil!");
+        if (thesis) {
+          try {
+            await apiClient.post(`/thesis/${thesis.id}/literature`, {
+              topic: topic.trim(),
+              description: description.trim() || undefined,
+              result: res.data,
+            });
+            toast.success("Analisis literature berhasil & tersimpan!");
+          } catch (saveError: any) {
+            toast.success("Analisis literature berhasil!");
+            toast.error("Gagal menyimpan analisis", {
+              description: saveError.response?.data?.error || saveError.message || "Server tidak tersedia",
+            });
+          }
+        } else {
+          toast.success("Analisis literature berhasil!");
+        }
       } else {
         toast.error("Gagal menganalisis", { description: res.error });
       }

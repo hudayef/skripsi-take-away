@@ -10,7 +10,7 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Lightbulb,
   Sparkles,
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { DEPARTMENTS, RESEARCH_METHODS } from "@/lib/constants";
 import { aiApi } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
 import { toast } from "sonner";
 import type { TitleSuggestion } from "@/types";
 
@@ -35,6 +36,26 @@ export default function GeneratorJudulPage() {
   const [results, setResults] = useState<TitleSuggestion[]>([]);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [filterDifficulty, setFilterDifficulty] = useState("all");
+
+  // Restore the most recent saved title suggestions on revisit
+  useEffect(() => {
+    const loadHistory = async () => {
+      try {
+        const res = await apiClient.get("/users/title-suggestions");
+        const latest = res.data?.data?.[0];
+        if (latest && Array.isArray(latest.suggestions) && latest.suggestions.length > 0) {
+          setResults(latest.suggestions);
+          toast.info("Menampilkan riwayat judul terakhir", {
+            description: `${latest.suggestions.length} judul dari generate sebelumnya`,
+          });
+        }
+      } catch (e) {
+        console.warn("Gagal memuat riwayat judul", e);
+      }
+    };
+
+    loadHistory();
+  }, []);
 
   const handleGenerate = async () => {
     if (!department || !interest) return;
@@ -52,10 +73,27 @@ export default function GeneratorJudulPage() {
 
       if (response.success && response.data) {
         const titles = response.data.titles || response.data;
-        setResults(Array.isArray(titles) ? titles : []);
-        toast.success("Judul berhasil di-generate!", {
-          description: `${Array.isArray(titles) ? titles.length : 0} judul ditemukan`,
-        });
+        const list = Array.isArray(titles) ? titles : [];
+        setResults(list);
+        try {
+          await apiClient.post("/users/title-suggestions", {
+            department,
+            interests: interest,
+            method: method || undefined,
+            keywords: keywords || undefined,
+            suggestions: list,
+          });
+          toast.success("Judul berhasil di-generate & tersimpan ke riwayat!", {
+            description: `${list.length} judul ditemukan`,
+          });
+        } catch (saveError: any) {
+          toast.success("Judul berhasil di-generate!", {
+            description: `${list.length} judul ditemukan`,
+          });
+          toast.error("Gagal menyimpan ke riwayat", {
+            description: saveError.response?.data?.error || saveError.message || "Server tidak tersedia",
+          });
+        }
       } else {
         toast.error("Gagal generate judul", {
           description: response.error || "Terjadi kesalahan",

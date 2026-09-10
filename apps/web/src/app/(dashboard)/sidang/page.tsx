@@ -10,7 +10,7 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Presentation,
   Sparkles,
@@ -29,6 +29,8 @@ import {
 } from "lucide-react";
 import { DIFFICULTY_LABELS } from "@/lib/constants";
 import { aiApi, DefenseQuestion, DefenseScoreResponse } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
+import { useActiveThesis } from "@/lib/use-active-thesis";
 import { toast } from "sonner";
 
 interface SimulationState {
@@ -40,6 +42,7 @@ interface SimulationState {
 }
 
 export default function SidangPage() {
+  const { thesis } = useActiveThesis();
   const [mode, setMode] = useState<"questions" | "simulation">("questions");
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [answerLevel, setAnswerLevel] = useState<"short" | "standard" | "professional" | "academic">("standard");
@@ -58,6 +61,16 @@ export default function SidangPage() {
   const [simQuestions, setSimQuestions] = useState<DefenseQuestion[]>([]);
   const [simStarted, setSimStarted] = useState(false);
   const [isLoadingSimQuestions, setIsLoadingSimQuestions] = useState(false);
+  const [defenseSessionId, setDefenseSessionId] = useState<string | null>(null);
+  const [simSessionId, setSimSessionId] = useState<string | null>(null);
+  const [simDbIds, setSimDbIds] = useState<string[]>([]);
+
+  // Prefill the thesis title once the active thesis is loaded
+  useEffect(() => {
+    if (thesis?.title) {
+      setThesisTitle(thesis.title);
+    }
+  }, [thesis]);
 
   const handleGenerate = async () => {
     if (!thesisTitle.trim()) {
@@ -71,7 +84,20 @@ export default function SidangPage() {
       if (res.success && res.data) {
         const q = res.data.questions || [];
         setQuestions(q);
-        toast.success(`${q.length} pertanyaan berhasil di-generate!`);
+        if (thesis) {
+          try {
+            const sessionRes = await apiClient.post(`/thesis/${thesis.id}/defenses`, { questions: q });
+            setDefenseSessionId(sessionRes.data?.data?.id ?? null);
+            toast.success(`${q.length} pertanyaan berhasil di-generate & disimpan!`);
+          } catch (saveError: any) {
+            toast.success(`${q.length} pertanyaan berhasil di-generate!`);
+            toast.error("Gagal menyimpan sesi pertanyaan", {
+              description: saveError.response?.data?.error || saveError.message || "Server tidak tersedia",
+            });
+          }
+        } else {
+          toast.success(`${q.length} pertanyaan berhasil di-generate!`);
+        }
       } else {
         toast.error("Gagal generate pertanyaan", { description: res.error });
       }
@@ -87,6 +113,10 @@ export default function SidangPage() {
       toast.error("Masukkan judul skripsi terlebih dahulu");
       return;
     }
+    if (!thesis) {
+      toast.error("Skripsi belum dimuat");
+      return;
+    }
     setIsLoadingSimQuestions(true);
     try {
       const res = await aiApi.generateDefenseQuestions({ thesisTitle });
@@ -95,6 +125,15 @@ export default function SidangPage() {
         setSimQuestions(q);
         setSim({ currentQuestionIndex: 0, userAnswer: "", isScoring: false, scores: [], completed: false });
         setSimStarted(true);
+        setSimSessionId(null);
+        setSimDbIds([]);
+        try {
+          const sessionRes = await apiClient.post(`/thesis/${thesis.id}/defenses`, { questions: q });
+          setSimSessionId(sessionRes.data?.data?.id ?? null);
+          setSimDbIds((sessionRes.data?.data?.questions ?? []).map((question: any) => question.id));
+        } catch {
+          // Session saving is best-effort; the simulation still works
+        }
         toast.success("Simulasi sidang dimulai! 🎓");
       }
     } catch (error: any) {
@@ -130,6 +169,37 @@ export default function SidangPage() {
         if (!isLast) {
           toast.success(`Skor: ${res.data.grade}`, { description: res.data.feedback });
         }
+
+        // Persist the answer & score to the saved session (best-effort)
+        if (simSessionId && simDbIds[sim.currentQuestionIndex] && thesis) {
+          const dbId = simDbIds[sim.currentQuestionIndex];
+          const aiScore = Math.round(
+            (res.data.scores.knowledge + res.data.scores.communication +
+              res.data.scores.logic + res.data.scores.argumentation) / 4
+          );
+          apiClient
+            .put(`/thesis/${thesis.id}/defenses/${simSessionId}/questions/${dbId}`, {
+              userAnswer: sim.userAnswer,
+              aiScore,
+              aiFeedback: res.data.feedback,
+            })
+            .catch(() => undefined);
+
+          if (isLast) {
+            const avgTotal = Math.round(
+              newScores.reduce(
+                (s, r) => s + r.scores.knowledge + r.scores.communication + r.scores.logic + r.scores.argumentation,
+                0
+              ) / (newScores.length * 4)
+            );
+            apiClient
+              .put(`/thesis/${thesis.id}/defenses/${simSessionId}`, {
+                score: avgTotal,
+                feedback: `Simulasi selesai — skor akhir ${avgTotal}`,
+              })
+              .catch(() => undefined);
+          }
+        }
       }
     } catch (error: any) {
       toast.error("Gagal menskoring jawaban");
@@ -149,6 +219,8 @@ export default function SidangPage() {
     setSim({ currentQuestionIndex: 0, userAnswer: "", isScoring: false, scores: [], completed: false });
     setSimStarted(false);
     setSimQuestions([]);
+    setSimSessionId(null);
+    setSimDbIds([]);
   };
 
   const getAverageScore = () => {

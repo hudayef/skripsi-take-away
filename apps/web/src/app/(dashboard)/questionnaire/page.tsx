@@ -9,7 +9,7 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   ClipboardList,
   Sparkles,
@@ -22,12 +22,15 @@ import {
   Table,
 } from "lucide-react";
 import { aiApi, QuestionnaireVariable } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
+import { useActiveThesis } from "@/lib/use-active-thesis";
 import { toast } from "sonner";
 
 const TYPES = ["Likert", "TAM", "UTAUT", "SERVQUAL"] as const;
 type QuestionnaireType = typeof TYPES[number];
 
 export default function QuestionnairePage() {
+  const { thesis } = useActiveThesis();
   const [type, setType] = useState<QuestionnaireType>("Likert");
   const [variables, setVariables] = useState<string[]>([]);
   const [variableInput, setVariableInput] = useState("");
@@ -36,6 +39,27 @@ export default function QuestionnairePage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<QuestionnaireVariable[]>([]);
   const [copied, setCopied] = useState(false);
+
+  // Restore the most recent saved questionnaire on revisit
+  useEffect(() => {
+    if (!thesis) return;
+    const loadSaved = async () => {
+      try {
+        const res = await apiClient.get(`/thesis/${thesis.id}/questionnaires`);
+        const latest = res.data?.data?.[0];
+        if (latest && Array.isArray(latest.items) && latest.items.length > 0) {
+          setResult(latest.items);
+          toast.info("Menampilkan kuesioner tersimpan terakhir", {
+            description: `${latest.items.length} variabel • ${latest.title ?? ""}`,
+          });
+        }
+      } catch (e) {
+        console.warn("Gagal memuat kuesioner tersimpan", e);
+      }
+    };
+
+    loadSaved();
+  }, [thesis]);
 
   const addVariable = () => {
     const trimmed = variableInput.trim();
@@ -61,6 +85,10 @@ export default function QuestionnairePage() {
       toast.error("Tambahkan minimal 1 variabel penelitian");
       return;
     }
+    if (!thesis) {
+      toast.error("Skripsi belum dimuat");
+      return;
+    }
     setIsGenerating(true);
     setResult([]);
     try {
@@ -74,7 +102,23 @@ export default function QuestionnairePage() {
         const q = res.data.questionnaire || [];
         setResult(q);
         const totalItems = q.reduce((sum, v) => sum + v.indicators.reduce((s, ind) => s + ind.items.length, 0), 0);
-        toast.success(`Kuesioner berhasil di-generate!`, { description: `${totalItems} item pertanyaan` });
+        try {
+          await apiClient.post(`/thesis/${thesis.id}/questionnaires`, {
+            type,
+            title: `Kuesioner ${type}`,
+            items: q,
+          });
+          toast.success("Kuesioner berhasil di-generate & tersimpan!", {
+            description: `${totalItems} item pertanyaan`,
+          });
+        } catch (saveError: any) {
+          toast.success("Kuesioner berhasil di-generate!", {
+            description: `${totalItems} item pertanyaan`,
+          });
+          toast.error("Gagal menyimpan kuesioner", {
+            description: saveError.response?.data?.error || saveError.message || "Server tidak tersedia",
+          });
+        }
       } else {
         toast.error("Gagal generate kuesioner", { description: res.error });
       }

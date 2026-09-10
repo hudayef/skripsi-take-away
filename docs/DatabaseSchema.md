@@ -40,6 +40,7 @@
 #### `sections`
 - Sub-bab dari chapter.
 - Relasi: N:1 ke `chapters`.
+- `images` (Json?): daftar gambar yang disisipkan (id, dataUrl base64, dimensi, caption).
 
 #### `proposals`
 - Struktur data spesifik untuk proposal skripsi.
@@ -49,8 +50,11 @@
 - Data referensi pustaka.
 - Relasi opsional ke `theses`.
 
-#### `questionnaires`, `defense_sessions`, `defense_questions`, `revisions`, `notifications`, `title_suggestions`
+#### `questionnaires`, `defense_sessions`, `defense_questions`, `revisions`, `notifications`, `title_suggestions`, `literature_analyses`, `research_gap_analyses`, `data_analyses`, `ai_usage`, `payment_orders`
 - Tabel pendukung untuk fitur-fitur AI dan akademik lainnya.
+- `literature_analyses`, `research_gap_analyses`, `data_analyses`: menyimpan hasil analisis AI (JSON) per skripsi dengan input asal (topik/deskripsi/metode/data).
+- `ai_usage`: mencatat pemakaian token & estimasi biaya per panggilan AI (per user, per fitur), dipakai untuk kuota plan dan monitoring admin.
+- `payment_orders`: pesanan paket berbayar (plan, amount, metode `manual`/`qris`, status PENDING/PAID/REJECTED, `proofUrl` bukti pembayaran, diverifikasi admin).
 
 ### 3. Migrations
 Setiap perubahan skema wajib dilakukan melalui `prisma migrate dev --name <migration_name>` dan harus disertai review.

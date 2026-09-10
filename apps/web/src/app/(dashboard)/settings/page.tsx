@@ -9,10 +9,12 @@
  * =========================================
  */
 
-import { Settings, User, Bell, Shield, CreditCard, Save, RefreshCw, Check, Eye, EyeOff } from "lucide-react";
+import { Settings, User, Bell, Shield, CreditCard, Save, RefreshCw, Check, Eye, EyeOff, QrCode } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAuthStore } from "@/store/auth.store";
 import { apiClient } from "@/lib/axios";
+import { PLANS, PAYMENT_METHODS } from "@/lib/constants";
+import { formatDate } from "@/lib/utils";
 import { toast } from "sonner";
 
 const TABS = [
@@ -44,6 +46,67 @@ export default function SettingsPage() {
     weeklyProgress: false,
     aiSuggestions: true,
   });
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const [selectedMethod, setSelectedMethod] = useState("manual");
+  const [orders, setOrders] = useState<any[]>([]);
+  const [isCreating, setIsCreating] = useState(false);
+  const [qrError, setQrError] = useState(false);
+
+  useEffect(() => {
+    const loadOrders = async () => {
+      try {
+        const res = await apiClient.get("/payments/orders");
+        setOrders(res.data?.data ?? []);
+      } catch (e) {
+        console.warn("Gagal memuat riwayat pesanan", e);
+      }
+    };
+    loadOrders();
+  }, []);
+
+  const handleCreateOrder = async () => {
+    if (!selectedPlan) {
+      toast.error("Pilih paket terlebih dahulu");
+      return;
+    }
+    setIsCreating(true);
+    try {
+      const res = await apiClient.post("/payments/orders", { plan: selectedPlan, method: selectedMethod });
+      toast.success("Pesanan dibuat", { description: `ID Pesanan: ${res.data?.data?.id}` });
+      const ordersRes = await apiClient.get("/payments/orders");
+      setOrders(ordersRes.data?.data ?? []);
+    } catch (error: any) {
+      toast.error("Gagal membuat pesanan", {
+        description: error.response?.data?.error || error.message || "Server tidak tersedia",
+      });
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const handleUploadProof = async (orderId: string, file?: File) => {
+    if (!file) return;
+    const formData = new FormData();
+    formData.append("proof", file);
+    try {
+      await apiClient.post(`/payments/orders/${orderId}/proof`, formData);
+      toast.success("Bukti pembayaran diunggah");
+      const ordersRes = await apiClient.get("/payments/orders");
+      setOrders(ordersRes.data?.data ?? []);
+    } catch (error: any) {
+      toast.error("Gagal mengunggah bukti", {
+        description: error.response?.data?.error || error.message || "Server tidak tersedia",
+      });
+    }
+  };
+
+  const orderStatusLabel = (status: string) => {
+    switch (status) {
+      case "PAID": return { label: "Lunas", color: "var(--success)", bg: "var(--success-light)" };
+      case "REJECTED": return { label: "Ditolak", color: "var(--error)", bg: "var(--error-light)" };
+      default: return { label: "Menunggu Verifikasi", color: "var(--warning)", bg: "var(--warning-light)" };
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -222,40 +285,139 @@ export default function SettingsPage() {
               <div style={{ padding: "1rem 1.25rem", background: "var(--primary-light)", borderRadius: "var(--radius-md)", marginBottom: "1.5rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
                   <p style={{ fontSize: "0.75rem", color: "var(--primary)" }}>Paket Saat Ini</p>
-                  <p style={{ fontSize: "1.125rem", fontWeight: 700, color: "var(--primary-dark)" }}>Free Plan</p>
+                  <p style={{ fontSize: "1.125rem", fontWeight: 700, color: "var(--primary-dark)" }}>
+                    {PLANS.find((p) => p.key === user?.plan)?.name ?? (user?.plan === "FREE" ? "Tidak Ada" : user?.plan)}
+                  </p>
                 </div>
                 <Check size={20} style={{ color: "var(--primary)" }} />
               </div>
 
-              {/* Plans comparison */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem" }}>
-                {[
-                  { name: "Free", price: "Rp 0", features: ["5 generate/hari", "Export DOCX", "AI Dosen Chat"], current: true },
-                  { name: "Pro", price: "Rp 49.000/bln", features: ["Unlimited generate", "Export DOCX + PPTX", "Semua AI fitur", "Priority support"], current: false },
-                  { name: "Premium", price: "Rp 99.000/bln", features: ["Semua fitur Pro", "API access", "Team collaboration", "Plagiarism checker"], current: false },
-                ].map((plan) => (
-                  <div key={plan.name} style={{
-                    padding: "1.25rem",
-                    borderRadius: "var(--radius-md)",
-                    border: plan.current ? "2px solid var(--primary)" : "1px solid var(--border)",
-                    background: plan.current ? "var(--primary-light)" : "transparent",
-                  }}>
-                    <p style={{ fontSize: "0.9375rem", fontWeight: 600, marginBottom: "0.25rem" }}>{plan.name}</p>
-                    <p style={{ fontSize: "1.125rem", fontWeight: 700, color: "var(--primary)", marginBottom: "1rem" }}>{plan.price}</p>
+              {/* Paid plans (no free tier) */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginBottom: "1.5rem" }}>
+                {PLANS.map((plan) => (
+                  <div
+                    key={plan.key}
+                    onClick={() => setSelectedPlan(plan.key)}
+                    style={{
+                      padding: "1.25rem",
+                      borderRadius: "var(--radius-md)",
+                      border: selectedPlan === plan.key ? "2px solid var(--primary)" : "1px solid var(--border)",
+                      background: selectedPlan === plan.key ? "var(--primary-light)" : "transparent",
+                      cursor: "pointer",
+                      transition: "all var(--transition-fast)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.25rem" }}>
+                      <p style={{ fontSize: "0.9375rem", fontWeight: 600 }}>{plan.name}</p>
+                      {user?.plan === plan.key && <span className="badge badge-primary">Aktif</span>}
+                    </div>
+                    <p style={{ fontSize: "1.125rem", fontWeight: 700, color: "var(--primary)", marginBottom: "0.5rem" }}>{plan.price}{plan.period}</p>
+                    <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "0.75rem" }}>{plan.quota} generate AI/hari</p>
                     {plan.features.map((f, i) => (
                       <div key={i} style={{ display: "flex", gap: "0.375rem", alignItems: "center", fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "0.375rem" }}>
                         <Check size={12} style={{ color: "var(--primary)", flexShrink: 0 }} /> {f}
                       </div>
                     ))}
-                    <button
-                      className={`btn btn-sm ${plan.current ? "btn-secondary" : "btn-primary"}`}
-                      style={{ width: "100%", marginTop: "1rem" }}
-                      disabled={plan.current}
-                    >
-                      {plan.current ? "Paket Aktif" : "Upgrade"}
-                    </button>
                   </div>
                 ))}
+              </div>
+
+              {/* Payment method */}
+              {selectedPlan && (
+                <div className="card" style={{ padding: "1.25rem", marginBottom: "1.5rem" }}>
+                  <h4 style={{ fontSize: "0.9375rem", fontWeight: 600, marginBottom: "0.75rem" }}>Metode Pembayaran</h4>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", marginBottom: "1rem" }}>
+                    {PAYMENT_METHODS.map((m) => (
+                      <button
+                        key={m.key}
+                        onClick={() => setSelectedMethod(m.key)}
+                        className={`btn btn-sm ${selectedMethod === m.key ? "btn-primary" : "btn-secondary"}`}
+                        style={{ flexDirection: "column", alignItems: "flex-start", gap: "0.25rem", height: "auto", padding: "0.75rem" }}
+                      >
+                        <span style={{ fontWeight: 600 }}>{m.label}</span>
+                        <span style={{ fontSize: "0.6875rem", opacity: 0.8 }}>{m.description}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {selectedMethod === "qris" ? (
+                    <div style={{ textAlign: "center", padding: "1rem" }}>
+                      <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginBottom: "1rem" }}>
+                        Scan QRIS berikut menggunakan aplikasi m-banking atau e-wallet Anda (Midtrans), lalu klik tombol Buat Pesanan setelah pembayaran.
+                      </p>
+                      {!qrError ? (
+                        <img
+                          src="/qr-midtrans.png"
+                          alt="QRIS Midtrans"
+                          onError={() => setQrError(true)}
+                          style={{ width: "220px", height: "220px", objectFit: "contain", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", background: "white", padding: "0.5rem" }}
+                        />
+                      ) : (
+                        <div style={{ padding: "2rem", border: "1px dashed var(--border)", borderRadius: "var(--radius-md)", color: "var(--text-muted)", fontSize: "0.8125rem" }}>
+                          <QrCode size={32} style={{ marginBottom: "0.5rem" }} />
+                          <p>Gambar QR belum tersedia. Letakkan file QR Anda di <code>apps/web/public/qr-midtrans.png</code> lalu muat ulang halaman.</p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div style={{ padding: "1rem", background: "var(--bg-soft)", borderRadius: "var(--radius-md)", fontSize: "0.8125rem", lineHeight: 1.7 }}>
+                      <p style={{ fontWeight: 600, marginBottom: "0.5rem" }}>Transfer ke rekening berikut:</p>
+                      <p>Bank BCA — 1234567890<br />a.n. Skripizee</p>
+                      <p style={{ color: "var(--text-muted)", marginTop: "0.5rem" }}>Buat pesanan di bawah, lalu admin akan memverifikasi pembayaran Anda.</p>
+                    </div>
+                  )}
+
+                  <button className="btn btn-primary btn-lg" onClick={handleCreateOrder} disabled={isCreating} style={{ width: "100%", marginTop: "1rem" }}>
+                    {isCreating ? (
+                      <><RefreshCw size={16} style={{ animation: "spin-slow 1s linear infinite" }} /> Membuat pesanan...</>
+                    ) : (
+                      <>Buat Pesanan</>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              {/* Order history */}
+              <div>
+                <h4 style={{ fontSize: "0.9375rem", fontWeight: 600, marginBottom: "0.75rem" }}>Riwayat Pesanan</h4>
+                {orders.length === 0 ? (
+                  <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Belum ada pesanan.</p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    {orders.map((order) => {
+                      const st = orderStatusLabel(order.status);
+                      return (
+                        <div key={order.id} className="card" style={{ padding: "0.875rem 1.25rem" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem" }}>
+                            <div>
+                              <p style={{ fontSize: "0.8125rem", fontWeight: 600 }}>{order.plan} — {PLANS.find((p) => p.key === order.plan)?.price}</p>
+                              <p style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>
+                                {order.method === "qris" ? "QRIS" : "Transfer"} • {formatDate(order.createdAt)}
+                              </p>
+                            </div>
+                            <span className="badge" style={{ background: st.bg, color: st.color }}>{st.label}</span>
+                          </div>
+                          {order.status === "PENDING" && (
+                            <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                              <label style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Bukti pembayaran:</label>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => handleUploadProof(order.id, e.target.files?.[0])}
+                                style={{ fontSize: "0.75rem" }}
+                              />
+                            </div>
+                          )}
+                          {order.proofUrl && (
+                            <a href={order.proofUrl} target="_blank" rel="noreferrer" style={{ fontSize: "0.75rem", color: "var(--primary)", marginTop: "0.5rem", display: "inline-block" }}>
+                              Lihat bukti pembayaran
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}

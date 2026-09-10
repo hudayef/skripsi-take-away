@@ -5,6 +5,7 @@
  */
 import { Router } from "express";
 import { authenticate } from "../auth/auth.middleware";
+import { getQuota, enforceQuota } from "./quota.middleware";
 import {
   generateTitles,
   generateProposal,
@@ -18,10 +19,12 @@ import {
   analyzeLiterature,
   detectResearchGap,
   analyzeData,
+  computeStatistics,
 } from "./ai.controller";
 
 const router = Router();
-router.use(authenticate);
+router.get("/quota", authenticate, getQuota);
+router.use(authenticate, enforceQuota);
 
 // Phase 3 endpoints
 router.post("/titles/generate", generateTitles);
@@ -40,5 +43,6 @@ router.post("/citation/generate", generateCitation);
 router.post("/literature/analyze", analyzeLiterature);
 router.post("/research-gap/detect", detectResearchGap);
 router.post("/data/analyze", analyzeData);
+router.post("/data/compute", computeStatistics);
 
 export default router;

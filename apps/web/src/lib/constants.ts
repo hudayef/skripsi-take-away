@@ -145,3 +145,30 @@ export const DIFFICULTY_LABELS: Record<string, { label: string; color: string }>
   HARD: { label: "Sulit", color: "badge-warning" },
   VERY_HARD: { label: "Sangat Sulit", color: "badge-error" },
 };
+
+// Paid plans only — no free tier
+export const PLANS = [
+  {
+    key: "PRO",
+    name: "Pro",
+    price: "Rp 99.000",
+    period: "/bulan",
+    quota: 30,
+    description: "Untuk mahasiswa aktif mengerjakan skripsi",
+    features: ["30 generate AI/hari", "Export DOCX + PPTX", "Semua fitur AI", "Simulasi sidang"],
+  },
+  {
+    key: "PREMIUM",
+    name: "Premium",
+    price: "Rp 149.000",
+    period: "/bulan",
+    quota: 100,
+    description: "Untuk persiapan sidang lengkap",
+    features: ["100 generate AI/hari", "Semua fitur Pro", "Analisis Data lengkap", "Priority support"],
+  },
+] as const;
+
+export const PAYMENT_METHODS = [
+  { key: "manual", label: "Transfer Bank (Manual)", description: "Transfer ke rekening yang ditampilkan, lalu konfirmasi pembayaran" },
+  { key: "qris", label: "Scan QR (Midtrans QRIS)", description: "Scan QRIS dengan aplikasi m-banking / e-wallet" },
+] as const;

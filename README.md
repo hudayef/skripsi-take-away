@@ -29,14 +29,14 @@
 
 | Layer | Technology |
 |-------|------------|
-| **Frontend** | Next.js 15, TypeScript, Vanilla CSS (custom design system) |
+| **Frontend** | Next.js 15, TypeScript, Vanilla CSS (custom design system) + Tailwind CSS v4 utilities |
 | **Backend** | Node.js, Express 5, TypeScript |
 | **ORM** | Prisma |
 | **Database** | PostgreSQL 16 |
 | **AI** | OpenAI GPT-4o (fallback mock jika API key tidak tersedia) |
 | **State** | Zustand (auth) |
 | **Export** | `docx` + `file-saver` (DOCX), `pptxgenjs` (PPTX) |
-| **DevOps** | Docker, Docker Compose |
+| **DevOps** | Docker, Docker Compose (dev & prod), GitHub Actions (CI + template deploy) |
 
 ---
 
@@ -58,8 +58,9 @@ npm install
 ### 2. Setup Environment
 
 ```bash
-cp .env.example .env
-# Edit .env — set OPENAI_API_KEY (optional, uses mock without it)
+cp apps/server/.env.example apps/server/.env
+# Edit apps/server/.env — set OPENAI_API_KEY (opsional, tanpa ini memakai mock)
+# Isi MIDTRANS_SERVER_KEY bila ingin mengaktifkan webhook pembayaran otomatis
 ```
 
 ### 3. Start Database (Docker)
@@ -169,6 +170,61 @@ Base URL: `http://localhost:4000/api`
 | POST | `/literature/analyze` | Analisis literature review |
 | POST | `/research-gap/detect` | Deteksi research gap |
 | POST | `/data/analyze` | Analisis data statistik |
+| POST | `/data/compute` | Hitung statistik nyata (deskriptif, korelasi, validitas, reliabilitas, regresi, ANOVA) |
+
+### Payments (`/api/payments`) — JWT Required
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/orders` | Buat pesanan paket (PRO/PREMIUM, metode `manual`/`qris`) |
+| GET | `/orders` | Riwayat pesanan user |
+| POST | `/orders/:id/proof` | Upload bukti pembayaran (gambar, maks 5MB) |
+| POST | `/webhook/midtrans` | Webhook Midtrans (publik) — verifikasi otomatis & aktifkan plan saat `MIDTRANS_SERVER_KEY` terisi |
+
+### Admin (`/api/admin`) — JWT + Admin Only
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/overview` | Ringkasan pengguna, pesanan, biaya AI |
+| GET | `/usage/daily` | Pemakaian AI per hari (default 14 hari, maks 90) |
+| GET | `/users` | Daftar user + token/biaya AI |
+| GET | `/orders` | Daftar pesanan |
+| PUT | `/orders/:id/verify` | Setujui/tolak pesanan (approve meng-update plan user) |
+
+> **Paket:** berbayar penuh (PRO Rp 99.000/bln, PREMIUM 149.000/bln — tidak ada tier free). Kuota AI harian: PRO 30, PREMIUM 100. Pembayaran QRIS: taruh gambar QR Anda di `apps/web/public/qr-midtrans.png`. Webhook Midtrans aktif dengan mengisi `MIDTRANS_SERVER_KEY` di `apps/server/.env` (webhook menerima `order_id` = ID pesanan Skripizee).
+
+---
+
+## 🚢 Deployment (Produksi)
+
+### 1. Siapkan env produksi di server
+
+```bash
+cp apps/server/.env.example apps/server/.env
+# lalu isi: DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET, OPENAI_API_KEY, MIDTRANS_SERVER_KEY, dst.
+```
+
+Server akan **gagal start** (fail-fast) di produksi bila `DATABASE_URL`, `JWT_SECRET`, atau `JWT_REFRESH_SECRET` hilang atau masih memakai nilai default dev.
+
+### 2. Build & jalankan dengan Docker
+
+```bash
+docker compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.prod.yml up -d
+# migrasi schema DB:
+docker compose -f docker-compose.prod.yml run --rm server npx prisma db push
+```
+
+Topologi: `postgres` (PostgreSQL 16, volume persist), `server` (port 4000, non-root, healthcheck `/api/health`), `web` (Next.js standalone, port 3000). Healthcheck DB tersedia di `GET /api/health/db`.
+
+### 3. Backup DB
+
+```bash
+DATABASE_URL=postgresql://... ./scripts/backup-db.sh
+# cron harian contoh: 0 3 * * * cd /opt/skripizee && DATABASE_URL=... ./scripts/backup-db.sh
+```
+
+### 4. Auto-deploy (template)
+
+Workflow `.github/workflows/deploy.yml` (trigger saat push ke `main` atau manual) men-deploy via SSH + Docker Compose. Isi secret GitHub: `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `DEPLOY_PATH`, lalu buat `.env.production` di server sesuai `docker-compose.prod.yml`.
 
 ---
 

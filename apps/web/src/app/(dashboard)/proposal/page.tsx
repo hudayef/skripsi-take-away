@@ -10,7 +10,7 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   FileText,
   Sparkles,
@@ -21,8 +21,10 @@ import {
   Copy,
   Download,
   Edit3,
+  Save,
 } from "lucide-react";
 import { aiApi, ProposalResponse } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
 import { toast } from "sonner";
 
 const STEPS = [
@@ -36,8 +38,57 @@ export default function ProposalPage() {
   const [title, setTitle] = useState("");
   const [department, setDepartment] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [proposal, setProposal] = useState<ProposalResponse | null>(null);
   const [activeSection, setActiveSection] = useState("background");
+  const [thesisId, setThesisId] = useState<string | null>(null);
+
+  // Load the user's thesis and any previously saved proposal
+  useEffect(() => {
+    const loadThesis = async () => {
+      setIsLoading(true);
+      try {
+        const listRes = await apiClient.get("/thesis");
+        let thesis = (listRes.data?.data ?? [])[0];
+
+        if (!thesis) {
+          const created = await apiClient.post("/thesis", {
+            title: "Analisis Kualitas Layanan E-Commerce",
+            department: "Sistem Informasi",
+          });
+          thesis = created.data?.data;
+        }
+
+        if (!thesis) {
+          throw new Error("Failed to load thesis");
+        }
+
+        setThesisId(thesis.id);
+        setTitle(thesis.title || "");
+        setDepartment(thesis.department || "");
+
+        const proposalRes = await apiClient.get(`/thesis/${thesis.id}/proposal`);
+        if (proposalRes.data?.data) {
+          setProposal(proposalRes.data.data);
+          setCurrentStep(3);
+        }
+      } catch (error: any) {
+        const message = error.response?.data?.error || error.message || "Server tidak tersedia";
+        toast.error("Gagal memuat proposal", { description: message });
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    loadThesis();
+  }, []);
+
+  const saveProposal = async (data: ProposalResponse) => {
+    if (!thesisId) return null;
+    const res = await apiClient.put(`/thesis/${thesisId}/proposal`, data);
+    return res.data?.data ?? null;
+  };
 
   const handleGenerate = async () => {
     if (!title) return;
@@ -53,9 +104,16 @@ export default function ProposalPage() {
       if (response.success && response.data) {
         setProposal(response.data);
         setCurrentStep(3);
-        toast.success("Proposal berhasil di-generate!", {
-          description: "Review dan edit proposal Anda di bawah",
-        });
+        try {
+          await saveProposal(response.data);
+          toast.success("Proposal berhasil di-generate & disimpan!", {
+            description: "Review dan edit proposal Anda di bawah",
+          });
+        } catch (saveError: any) {
+          toast.error("Proposal berhasil di-generate, tetapi gagal disimpan", {
+            description: saveError.response?.data?.error || saveError.message || "Server tidak tersedia",
+          });
+        }
       } else {
         toast.error("Gagal generate proposal", {
           description: response.error || "Terjadi kesalahan",
@@ -84,6 +142,21 @@ export default function ProposalPage() {
     toast.info("Regenerasi per-section akan tersedia di versi berikutnya");
   };
 
+  const handleSaveProposal = async () => {
+    if (!proposal) return;
+    setIsSaving(true);
+    try {
+      await saveProposal(proposal);
+      toast.success("Proposal berhasil disimpan");
+    } catch (error: any) {
+      toast.error("Gagal menyimpan proposal", {
+        description: error.response?.data?.error || error.message || "Server tidak tersedia",
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const sections = [
     { key: "background", label: "Latar Belakang", wordCount: proposal ? (proposal.background || "").split(/\s+/).filter(Boolean).length : 0 },
     { key: "problemStatement", label: "Rumusan Masalah", wordCount: proposal ? (proposal.problemStatement || "").split(/\s+/).filter(Boolean).length : 0 },
@@ -106,6 +179,13 @@ export default function ProposalPage() {
           Buat proposal skripsi lengkap secara otomatis dengan AI
         </p>
       </div>
+
+      {isLoading && (
+        <div className="card" style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted)" }}>
+          <RefreshCw size={20} style={{ animation: "spin-slow 1s linear infinite", marginBottom: "0.5rem" }} />
+          <p>Memuat proposal Anda...</p>
+        </div>
+      )}
 
       {/* Step indicator */}
       <div
@@ -330,7 +410,11 @@ export default function ProposalPage() {
                 <button className="btn btn-ghost btn-sm" onClick={handleRegenerateSection}>
                   <RefreshCw size={14} /> Regenerate
                 </button>
-                <button className="btn btn-primary btn-sm">
+                <button className="btn btn-primary btn-sm" onClick={handleSaveProposal} disabled={isSaving}>
+                  {isSaving ? <RefreshCw size={14} style={{ animation: "spin-slow 1s linear infinite" }} /> : <Save size={14} />}
+                  {isSaving ? "Menyimpan..." : "Simpan"}
+                </button>
+                <button className="btn btn-secondary btn-sm">
                   <Download size={14} /> Export
                 </button>
               </div>

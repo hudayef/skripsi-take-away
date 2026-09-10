@@ -21,7 +21,8 @@ import { ImagePlus, X, Upload, FileImage } from "lucide-react";
 
 export interface ImageData {
   id: string;
-  file: File;
+  file?: File;
+  dataUrl: string;
   previewUrl: string;
   caption: string;
   width: number;
@@ -41,6 +42,7 @@ export default function ImageInsertDialog({
 }: ImageInsertDialogProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [dataUrl, setDataUrl] = useState<string>("");
   const [caption, setCaption] = useState("");
   const [imageDimensions, setImageDimensions] = useState({ width: 0, height: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -52,6 +54,13 @@ export default function ImageInsertDialog({
     setSelectedFile(file);
     const url = URL.createObjectURL(file);
     setPreviewUrl(url);
+
+    // Encode as base64 data URL so images can be persisted and restored later
+    const reader = new FileReader();
+    reader.onload = () => {
+      setDataUrl(String(reader.result ?? ""));
+    };
+    reader.readAsDataURL(file);
 
     // Get image dimensions
     const img = new Image();
@@ -77,6 +86,7 @@ export default function ImageInsertDialog({
     const imageData: ImageData = {
       id: `img-${Date.now()}`,
       file: selectedFile,
+      dataUrl,
       previewUrl,
       caption,
       width: imageDimensions.width,
@@ -91,6 +101,7 @@ export default function ImageInsertDialog({
   const resetState = () => {
     setSelectedFile(null);
     setPreviewUrl("");
+    setDataUrl("");
     setCaption("");
     setImageDimensions({ width: 0, height: 0 });
   };

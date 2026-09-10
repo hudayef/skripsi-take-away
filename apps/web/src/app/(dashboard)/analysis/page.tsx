@@ -10,10 +10,13 @@
  * =========================================
  */
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { BarChart3, Sparkles, RefreshCw, FileText, CheckCircle2, AlertCircle, ArrowRight } from "lucide-react";
 import { aiApi, DataAnalysisResponse } from "@/lib/api/ai";
+import { apiClient } from "@/lib/axios";
+import { useActiveThesis } from "@/lib/use-active-thesis";
 import { toast } from "sonner";
+import * as XLSX from "xlsx";
 
 const METHODS = [
   { value: "Statistik Deskriptif", desc: "Mean, median, modus, std. deviasi" },
@@ -27,11 +30,72 @@ const METHODS = [
 ];
 
 export default function AnalysisPage() {
+  const { thesis } = useActiveThesis();
   const [method, setMethod] = useState("");
   const [data, setData] = useState("");
   const [context, setContext] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<DataAnalysisResponse | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isCsv = file.type === "text/csv" || file.name.toLowerCase().endsWith(".csv");
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+
+    if (isCsv) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setData(String(reader.result ?? ""));
+        toast.info("CSV dimuat — klik Analisis Data untuk menghitung");
+      };
+      reader.readAsText(file);
+    } else if (isExcel) {
+      const reader = new FileReader();
+      reader.onload = (e2) => {
+        try {
+          const workbook = XLSX.read(e2.target?.result as ArrayBuffer, { type: "array" });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const csv = XLSX.utils.sheet_to_csv(sheet);
+          if (!csv.trim()) {
+            toast.error("Sheet pertama kosong");
+            return;
+          }
+          setData(csv.trim());
+          toast.info("Excel dimuat (sheet pertama) — klik Analisis Data untuk menghitung");
+        } catch {
+          toast.error("Gagal membaca file Excel");
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    } else {
+      toast.error("Format file belum didukung. Gunakan CSV, XLSX, atau XLS.");
+    }
+    e.target.value = "";
+  };
+
+  // Restore the most recent saved analysis on revisit
+  useEffect(() => {
+    if (!thesis) return;
+    const loadSaved = async () => {
+      try {
+        const res = await apiClient.get(`/thesis/${thesis.id}/data-analyses`);
+        const latest = res.data?.data?.[0];
+        if (latest?.result) {
+          setResult(latest.result);
+          setMethod(latest.method);
+          setData(latest.data);
+          setContext(latest.context || "");
+          toast.info("Menampilkan analisis data tersimpan terakhir");
+        }
+      } catch (e) {
+        console.warn("Gagal memuat analisis data", e);
+      }
+    };
+
+    loadSaved();
+  }, [thesis]);
 
   const handleAnalyze = async () => {
     if (!method) {
@@ -45,14 +109,24 @@ export default function AnalysisPage() {
     setIsAnalyzing(true);
     setResult(null);
     try {
-      const res = await aiApi.analyzeData({
+      const res = await aiApi.computeData({
         method,
         data: data.trim(),
         context: context.trim() || undefined,
       });
       if (res.success && res.data) {
         setResult(res.data);
-        toast.success("Analisis selesai!");
+        toast.success("Analisis statistik selesai (dihitung langsung dari data)!");
+        if (thesis) {
+          apiClient
+            .post(`/thesis/${thesis.id}/data-analyses`, {
+              method,
+              data: data.trim(),
+              context: context.trim() || undefined,
+              result: res.data,
+            })
+            .catch(() => undefined);
+        }
       } else {
         toast.error("Gagal menganalisis", { description: res.error });
       }
@@ -111,7 +185,19 @@ export default function AnalysisPage() {
           {/* Data input */}
           <div className="card animate-fadeInUp" style={{ animationDelay: "100ms" }}>
             <div style={{ marginBottom: "1rem" }}>
-              <label className="label">Data Statistik *</label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+                <label className="label" style={{ marginBottom: 0 }}>Data Statistik *</label>
+                <button className="btn btn-secondary btn-sm" onClick={() => fileInputRef.current?.click()}>
+                  Upload CSV
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,text/csv,.xlsx,.xls"
+                  style={{ display: "none" }}
+                  onChange={handleFileUpload}
+                />
+              </div>
               <textarea
                 className="input textarea"
                 rows={6}

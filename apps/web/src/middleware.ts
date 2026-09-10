@@ -28,6 +28,7 @@ const protectedRoutes = [
   "/questionnaire",
   "/analysis",
   "/presentasi",
+  "/admin",
   "/settings",
 ];
 const authRoutes = ["/login", "/register"];

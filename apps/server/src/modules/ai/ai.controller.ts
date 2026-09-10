@@ -27,7 +27,7 @@ export async function generateTitles(req: Request, res: Response, next: NextFunc
       interests,
       method,
       keywords,
-    });
+    }, (req as any).user?.id);
 
     res.json({ success: true, data: titles });
   } catch (error) {
@@ -44,7 +44,7 @@ export async function generateProposal(req: Request, res: Response, next: NextFu
       return;
     }
 
-    const proposal = await aiService.generateProposal({ title, department });
+    const proposal = await aiService.generateProposal({ title, department }, (req as any).user?.id);
 
     res.json({ success: true, data: proposal });
   } catch (error) {
@@ -66,7 +66,7 @@ export async function generateChapter(req: Request, res: Response, next: NextFun
       chapterNumber,
       section,
       context,
-    });
+    }, (req as any).user?.id);
 
     res.json({ success: true, data: content });
   } catch (error) {
@@ -83,7 +83,7 @@ export async function chatWithDosen(req: Request, res: Response, next: NextFunct
       return;
     }
 
-    const reply = await aiService.chatWithDosen({ message, context });
+    const reply = await aiService.chatWithDosen({ message, context }, (req as any).user?.id);
 
     res.json({ success: true, data: { reply } });
   } catch (error) {
@@ -100,7 +100,7 @@ export async function generateDefenseQuestions(req: Request, res: Response, next
       return;
     }
 
-    const result = await aiService.generateDefenseQuestions({ thesisTitle, chapters });
+    const result = await aiService.generateDefenseQuestions({ thesisTitle, chapters }, (req as any).user?.id);
 
     res.json({ success: true, data: result });
   } catch (error) {
@@ -117,7 +117,7 @@ export async function scoreDefenseAnswer(req: Request, res: Response, next: Next
       return;
     }
 
-    const result = await aiService.scoreDefenseAnswer({ question, answer, chapter });
+    const result = await aiService.scoreDefenseAnswer({ question, answer, chapter }, (req as any).user?.id);
 
     res.json({ success: true, data: result });
   } catch (error) {
@@ -139,7 +139,7 @@ export async function generateQuestionnaire(req: Request, res: Response, next: N
       variables,
       itemsPerVariable: itemsPerVariable || 5,
       scale: scale || 5,
-    });
+    }, (req as any).user?.id);
 
     res.json({ success: true, data: result });
   } catch (error) {
@@ -160,7 +160,7 @@ export async function generatePresentation(req: Request, res: Response, next: Ne
       thesisTitle,
       slideCount: slideCount || 15,
       department,
-    });
+    }, (req as any).user?.id);
 
     res.json({ success: true, data: result });
   } catch (error) {
@@ -180,7 +180,7 @@ export async function generateCitation(req: Request, res: Response, next: NextFu
     const result = await aiService.generateCitation({
       source,
       format: format || "APA7",
-    });
+    }, (req as any).user?.id);
 
     res.json({ success: true, data: result });
   } catch (error) {
@@ -197,7 +197,7 @@ export async function analyzeLiterature(req: Request, res: Response, next: NextF
       return;
     }
 
-    const result = await aiService.analyzeLiterature({ topic, description });
+    const result = await aiService.analyzeLiterature({ topic, description }, (req as any).user?.id);
 
     res.json({ success: true, data: result });
   } catch (error) {
@@ -214,7 +214,7 @@ export async function detectResearchGap(req: Request, res: Response, next: NextF
       return;
     }
 
-    const result = await aiService.detectResearchGap({ topic, previousResearch });
+    const result = await aiService.detectResearchGap({ topic, previousResearch }, (req as any).user?.id);
 
     res.json({ success: true, data: result });
   } catch (error) {
@@ -231,7 +231,24 @@ export async function analyzeData(req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    const result = await aiService.analyzeData({ method, data, context });
+    const result = await aiService.analyzeData({ method, data, context }, (req as any).user?.id);
+
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function computeStatistics(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { method, data, context } = req.body;
+
+    if (!method || !data) {
+      res.status(400).json({ success: false, error: "Analysis method and data are required" });
+      return;
+    }
+
+    const result = await aiService.computeStatistics({ method, data, context });
 
     res.json({ success: true, data: result });
   } catch (error) {

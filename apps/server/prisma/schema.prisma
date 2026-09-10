@@ -32,11 +32,13 @@ model User {
   department    String?
   studentId     String?
   role          Role           @default(STUDENT)
-  plan          Plan           @default(FREE)
+  plan          Plan           @default(PRO)
   theses        Thesis[]
   sessions      Session[]
   notifications Notification[]
   titleHistory  TitleSuggestion[]
+  aiUsage       AiUsage[]
+  paymentOrders PaymentOrder[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -84,6 +86,9 @@ model Thesis {
   questionnaires  Questionnaire[]
   defenses        DefenseSession[]
   revisions       Revision[]
+  literatureAnalyses LiteratureAnalysis[]
+  researchGaps    ResearchGapAnalysis[]
+  dataAnalyses    DataAnalysis[]
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
@@ -129,6 +134,7 @@ model Section {
   chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   title     String
   content   String   @db.Text
+  images    Json?
   order     Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -291,4 +297,94 @@ model TitleSuggestion {
   createdAt   DateTime @default(now())
 
   @@map("title_suggestions")
+}
+
+// ==========================================
+// AI Analysis Results (per thesis)
+// ==========================================
+
+model LiteratureAnalysis {
+  id          String   @id @default(cuid())
+  thesisId    String
+  thesis      Thesis   @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  topic       String
+  description String?
+  result      Json
+  createdAt   DateTime @default(now())
+
+  @@map("literature_analyses")
+}
+
+model ResearchGapAnalysis {
+  id               String   @id @default(cuid())
+  thesisId         String
+  thesis           Thesis   @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  topic            String
+  previousResearch String?
+  result           Json
+  createdAt        DateTime @default(now())
+
+  @@map("research_gap_analyses")
+}
+
+model DataAnalysis {
+  id        String   @id @default(cuid())
+  thesisId  String
+  thesis    Thesis   @relation(fields: [thesisId], references: [id], onDelete: Cascade)
+  method    String
+  data      String
+  context   String?
+  result    Json
+  createdAt DateTime @default(now())
+
+  @@map("data_analyses")
+}
+
+// ==========================================
+// AI Usage Tracking
+// ==========================================
+
+model AiUsage {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  feature          String
+  model            String
+  promptTokens     Int
+  completionTokens Int
+  totalTokens      Int
+  cost             Float    @default(0)
+  createdAt        DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("ai_usage")
+}
+
+// ==========================================
+// Payments (paid plans only — no free tier)
+// ==========================================
+
+model PaymentOrder {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan       Plan
+  amount     Float
+  method     String
+  status     OrderStatus @default(PENDING)
+  proofUrl   String?
+  notes      String?
+  verifiedBy String?
+  verifiedAt DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("payment_orders")
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  REJECTED
 }

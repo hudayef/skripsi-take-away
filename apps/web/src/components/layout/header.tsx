@@ -23,6 +23,16 @@ import {
 } from "lucide-react";
 import { getInitials } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth.store";
+import { apiClient } from "@/lib/axios";
+
+interface NotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  read: boolean;
+  createdAt: string;
+}
 
 interface HeaderProps {
   sidebarCollapsed: boolean;
@@ -35,9 +45,27 @@ export default function Header({ sidebarCollapsed }: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState(true);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  // Load real notifications from the backend
+  useEffect(() => {
+    const loadNotifications = async () => {
+      try {
+        const res = await apiClient.get("/users/notifications");
+        setNotifications(res.data?.data ?? []);
+      } catch (e) {
+        console.warn("Gagal memuat notifikasi", e);
+      } finally {
+        setIsLoadingNotifications(false);
+      }
+    };
+
+    loadNotifications();
+  }, []);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -70,32 +98,25 @@ export default function Header({ sidebarCollapsed }: HeaderProps) {
   const displayName = user?.name || "Pengguna";
   const displayUniversity = user?.university || "Universitas";
 
-  const mockNotifications = [
-    {
-      id: "1",
-      title: "Revisi Bab 2 tersedia",
-      message: "AI telah menyelesaikan revisi untuk bab 2 Anda.",
-      type: "info" as const,
-      read: false,
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "2",
-      title: "Deadline Bimbingan",
-      message: "Jadwal bimbingan dengan dosen dalam 2 hari.",
-      type: "warning" as const,
-      read: false,
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "3",
-      title: "Proposal selesai di-generate",
-      message: "Proposal skripsi Anda telah selesai dibuat.",
-      type: "success" as const,
-      read: true,
-      createdAt: new Date().toISOString(),
-    },
-  ];
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const handleMarkRead = async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    try {
+      await apiClient.put(`/users/notifications/${id}/read`);
+    } catch {
+      // best-effort; the UI already reflects the change
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await apiClient.put("/users/notifications/read-all");
+    } catch {
+      // best-effort
+    }
+  };
 
   return (
     <header
@@ -174,7 +195,7 @@ export default function Header({ sidebarCollapsed }: HeaderProps) {
             style={{ borderRadius: "var(--radius-full)", position: "relative" }}
           >
             <Bell size={18} />
-            {mockNotifications.filter((n) => !n.read).length > 0 && (
+            {unreadCount > 0 && (
               <span
                 style={{
                   position: "absolute",
@@ -216,58 +237,74 @@ export default function Header({ sidebarCollapsed }: HeaderProps) {
                   Notifikasi
                 </h4>
                 <span className="badge badge-primary">
-                  {mockNotifications.filter((n) => !n.read).length} baru
+                  {unreadCount} baru
                 </span>
               </div>
-              {mockNotifications.map((notif, index) => (
-                <div
-                  key={notif.id}
-                  style={{
-                    padding: "0.875rem 1.25rem",
-                    background: notif.read ? "transparent" : "var(--primary-light)",
-                    cursor: "pointer",
-                    transition: "background var(--transition-fast)",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "var(--bg-soft)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = notif.read
-                      ? "transparent"
-                      : "var(--primary-light)";
-                  }}
-                >
-                  <p
-                    style={{
-                      fontSize: "0.8125rem",
-                      fontWeight: notif.read ? 400 : 500,
-                      color: "var(--text-dark)",
-                    }}
-                  >
-                    {notif.title}
-                  </p>
-                  <p
-                    style={{
-                      fontSize: "0.75rem",
-                      color: "var(--text-muted)",
-                      marginTop: "2px",
-                    }}
-                  >
-                    {notif.message}
-                  </p>
+              {isLoadingNotifications ? (
+                <div style={{ padding: "1.25rem", textAlign: "center", color: "var(--text-muted)", fontSize: "0.8125rem" }}>
+                  Memuat notifikasi...
                 </div>
-              ))}
+              ) : notifications.length === 0 ? (
+                <div style={{ padding: "1.25rem", textAlign: "center", color: "var(--text-muted)", fontSize: "0.8125rem" }}>
+                  Belum ada notifikasi
+                </div>
+              ) : (
+                notifications.map((notif) => (
+                  <div
+                    key={notif.id}
+                    onClick={() => handleMarkRead(notif.id)}
+                    style={{
+                      padding: "0.875rem 1.25rem",
+                      background: notif.read ? "transparent" : "var(--primary-light)",
+                      cursor: "pointer",
+                      transition: "background var(--transition-fast)",
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = "var(--bg-soft)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = notif.read
+                        ? "transparent"
+                        : "var(--primary-light)";
+                    }}
+                  >
+                    <p
+                      style={{
+                        fontSize: "0.8125rem",
+                        fontWeight: notif.read ? 400 : 500,
+                        color: "var(--text-dark)",
+                      }}
+                    >
+                      {notif.title}
+                    </p>
+                    <p
+                      style={{
+                        fontSize: "0.75rem",
+                        color: "var(--text-muted)",
+                        marginTop: "2px",
+                      }}
+                    >
+                      {notif.message}
+                    </p>
+                  </div>
+                ))
+              )}
               <div style={{ padding: "0.75rem 1.25rem", textAlign: "center" }}>
-                <a
-                  href="#"
+                <button
+                  onClick={handleMarkAllRead}
+                  disabled={unreadCount === 0}
                   style={{
                     fontSize: "0.8125rem",
                     color: "var(--primary)",
                     fontWeight: 500,
+                    background: "transparent",
+                    border: "none",
+                    cursor: unreadCount === 0 ? "default" : "pointer",
+                    opacity: unreadCount === 0 ? 0.5 : 1,
                   }}
                 >
-                  Lihat semua notifikasi
-                </a>
+                  Tandai semua sudah dibaca
+                </button>
               </div>
             </div>
           )}

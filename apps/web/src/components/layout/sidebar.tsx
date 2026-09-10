@@ -26,6 +26,7 @@ import {
   GraduationCap,
   Presentation,
   MonitorPlay,
+  Shield,
   Settings,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +34,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth.store";
 
 const ICON_MAP: Record<string, React.ComponentType<{ size?: number }>> = {
   LayoutDashboard,
@@ -47,6 +49,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ size?: number }>> = {
   GraduationCap,
   Presentation,
   MonitorPlay,
+  Shield,
 };
 
 const NAV_ITEMS = [
@@ -71,6 +74,11 @@ interface SidebarProps {
 
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const pathname = usePathname();
+  const { user } = useAuthStore();
+  const navItems =
+    user?.role === "ADMIN"
+      ? [...NAV_ITEMS, { label: "Admin", href: "/admin", icon: "Shield" }]
+      : NAV_ITEMS;
 
   return (
     <aside
@@ -153,7 +161,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = ICON_MAP[item.icon] || LayoutDashboard;
             const isActive = pathname === item.href;
 
